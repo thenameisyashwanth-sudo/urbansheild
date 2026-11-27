@@ -14,6 +14,7 @@ import time
 from email.message import EmailMessage
 from typing import Optional
 
+import httpx
 from fastapi import Header, HTTPException
 
 OPERATOR_USERNAME = os.getenv("OPERATOR_USERNAME", "operator")
@@ -22,11 +23,15 @@ JWT_SECRET = os.getenv("JWT_SECRET", "urbanshield-dev-secret-change-in-prod")
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days for sessions
 OP_TOKEN_TTL_SECONDS = 60 * 60 * 12
 
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+EMAIL_FROM = os.getenv("EMAIL_FROM", "") or os.getenv("SMTP_FROM", "") or os.getenv("SMTP_USER", "") or "noreply@urbanshield.local"
+
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
-SMTP_FROM = os.getenv("SMTP_FROM", "") or SMTP_USER or "noreply@urbanshield.local"
+SMTP_FROM = EMAIL_FROM
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -69,28 +74,67 @@ def hash_otp(email: str, code: str) -> str:
 
 
 def send_email_otp(to_email: str, code: str) -> tuple[bool, str]:
-    """Send 6-digit OTP via SMTP if configured; otherwise return fallback mode for dev/demo."""
-    if not (SMTP_HOST and SMTP_USER and SMTP_PASSWORD):
-        print(f"[OTP] SMTP not configured. Verification code for {to_email}: {code}")
-        return False, "demo_fallback"
-
-    msg = EmailMessage()
-    msg["Subject"] = "UrbanShield — Email Verification Code"
-    msg["From"] = SMTP_FROM
-    msg["To"] = to_email
-    msg.set_content(
+    """
+    Send 6-digit OTP via HTTPS Email API (Brevo/Resend — works on Render Free Tier)
+    or SMTP (local/paid Render). Falls back to demo mode if no provider is configured.
+    """
+    subject = "UrbanShield — Email Verification Code"
+    text_body = (
         f"Your UrbanShield verification code is: {code}\n\n"
         "This code expires in 10 minutes. Do not share it with anyone."
     )
-    try:
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASSWORD)
-            server.send_message(msg)
-        return True, "smtp_sent"
-    except Exception as exc:
-        print(f"[OTP] SMTP send failed for {to_email}: {exc}")
-        return False, "smtp_failed"
+
+    if BREVO_API_KEY:
+        try:
+            r = httpx.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": BREVO_API_KEY, "Content-Type": "application/json"},
+                json={
+                    "sender": {"name": "UrbanShield", "email": EMAIL_FROM},
+                    "to": [{"email": to_email}],
+                    "subject": subject,
+                    "textContent": text_body,
+                },
+                timeout=10.0,
+            )
+            if r.status_code in (200, 201, 202):
+                return True, "brevo_sent"
+            print(f"[OTP] Brevo error {r.status_code}: {r.text}")
+        except Exception as exc:
+            print(f"[OTP] Brevo request failed: {exc}")
+
+    if RESEND_API_KEY:
+        try:
+            r = httpx.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {RESEND_API_KEY}", "Content-Type": "application/json"},
+                json={"from": EMAIL_FROM, "to": [to_email], "subject": subject, "text": text_body},
+                timeout=10.0,
+            )
+            if r.status_code in (200, 201, 202):
+                return True, "resend_sent"
+            print(f"[OTP] Resend error {r.status_code}: {r.text}")
+        except Exception as exc:
+            print(f"[OTP] Resend request failed: {exc}")
+
+    if SMTP_HOST and SMTP_USER and SMTP_PASSWORD:
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = SMTP_FROM
+        msg["To"] = to_email
+        msg.set_content(text_body)
+        try:
+            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+                server.starttls()
+                server.login(SMTP_USER, SMTP_PASSWORD)
+                server.send_message(msg)
+            return True, "smtp_sent"
+        except Exception as exc:
+            print(f"[OTP] SMTP send failed for {to_email}: {exc}")
+            return False, "smtp_failed"
+
+    print(f"[OTP] Email provider not configured. Verification code for {to_email}: {code}")
+    return False, "demo_fallback"
 
 
 def _create_token(claims: dict) -> str:
