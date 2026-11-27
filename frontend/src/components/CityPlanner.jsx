@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet.heat'
 import { MapContainer, useMap, CircleMarker, Popup } from 'react-leaflet'
-import { TrendingUp, Activity, Ambulance, ShieldAlert, AlertTriangle } from 'lucide-react'
 import MapTileLayer from './MapTileLayer'
 import { fetchAnalyticsOverview } from '../hooks/useApi'
 import { API_BASE } from '../config'
@@ -49,8 +48,8 @@ function TrendChart({ series }) {
     <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36 overflow-visible">
       <defs>
         <linearGradient id="congGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.4" />
-          <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.02" />
+          <stop offset="0%" stopColor="#00f0ff" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#00f0ff" stopOpacity="0.02" />
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75, 1].map((g) => {
@@ -65,9 +64,9 @@ function TrendChart({ series }) {
         )
       })}
       <path d={areaPath} fill="url(#congGrad)" />
-      <path d={linePath} fill="none" stroke="#06b6d4" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={linePath} fill="none" stroke="#00f0ff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       {points.map((p, idx) => (
-        <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#06b6d4">
+        <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#00f0ff">
           <title>{`${p.time}: ${p.congestion_pct}% congestion, ${p.avg_speed_kmh} km/h`}</title>
         </circle>
       ))}
@@ -108,23 +107,22 @@ export default function CityPlanner() {
 
   return (
     <div className="h-full flex flex-col">
-      {/* Header & Controls */}
       <div className="p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card flex flex-wrap items-center gap-4">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-accent">Traffic Analytics &amp; Resource Planning</h1>
-          <p className="text-xs text-slate-500 dark:text-content/60">Live corridor bottlenecks, time-series congestion trends, and infrastructure allocation</p>
+          <h1 className="text-lg font-mono font-semibold text-slate-900 dark:text-accent">Traffic Analytics &amp; Planning</h1>
+          <p className="text-xs text-slate-500 dark:text-content/60">
+            Avg Congestion: <strong className="font-mono">{summary.avg_congestion_pct ?? '—'}%</strong> · Avg Speed:{' '}
+            <strong className="font-mono">{summary.avg_speed_kmh ?? '—'} km/h</strong> · Ambulance Avg ETA:{' '}
+            <strong className="font-mono">{summary.avg_ambulance_eta_min ?? 0}m</strong>
+          </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">
-          <select
-            value={timeFilter}
-            onChange={(e) => setTimeFilter(Number(e.target.value))}
-            className="input-base"
-          >
+          <select value={timeFilter} onChange={(e) => setTimeFilter(Number(e.target.value))} className="input-base">
             <option value={1}>Today (24h)</option>
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
           </select>
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-content/80">
+          <label className="flex items-center gap-2 text-xs font-mono">
             Budget (₹L):
             <input
               type="number"
@@ -138,47 +136,23 @@ export default function CityPlanner() {
         </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 pb-0">
-        {[
-          { label: 'Avg Congestion', val: `${summary.avg_congestion_pct ?? '—'}%`, Icon: TrendingUp, color: 'text-cyan-600 dark:text-accent' },
-          { label: 'Network Speed', val: `${summary.avg_speed_kmh ?? '—'} km/h`, Icon: Activity, color: 'text-emerald-600 dark:text-emerald-400' },
-          { label: 'Road Incidents', val: summary.active_incidents ?? 0, Icon: AlertTriangle, color: 'text-amber-500' },
-          { label: 'Ambulance Avg ETA', val: `${summary.avg_ambulance_eta_min ?? 0} min`, Icon: Ambulance, color: 'text-rose-500' },
-          { label: `SOS (${timeFilter}d)`, val: summary.sos_events ?? 0, Icon: ShieldAlert, color: 'text-violet-600 dark:text-cyber-purple' },
-        ].map((k) => (
-          <div key={k.label} className="p-3 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border flex items-center gap-3">
-            <k.Icon className={`w-5 h-5 shrink-0 ${k.color}`} />
-            <div>
-              <div className="text-[11px] text-slate-500 dark:text-content/60">{k.label}</div>
-              <div className="font-mono font-bold text-base text-slate-900 dark:text-white">{k.val}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Analytics + Map Split */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-auto">
-        {/* Left: Charts & Spatial Heatmap */}
         <div className="lg:col-span-7 flex flex-col gap-4 min-h-0">
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="font-mono font-semibold text-sm text-cyan-700 dark:text-accent">Congestion Time-Series Trend</h2>
-              <span className="text-[11px] text-slate-500 dark:text-content/60 font-mono">Rolling Live Snapshots</span>
-            </div>
+            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">Congestion Time-Series</h2>
             <TrendChart series={timeSeries} />
           </div>
 
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <h2 className="font-mono font-semibold text-sm text-cyan-700 dark:text-accent mb-2">Vehicle Fleet Mix</h2>
-            <div className="flex h-3 rounded-full overflow-hidden bg-slate-200 dark:bg-cyber-bg mb-2">
+            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">Vehicle Fleet Distribution</h2>
+            <div className="flex h-2.5 rounded-full overflow-hidden bg-slate-200 dark:bg-cyber-bg mb-2">
               {[
                 { key: 'bike', color: '#22c55e' },
                 { key: 'car', color: '#3b82f6' },
                 { key: 'auto', color: '#eab308' },
                 { key: 'truck', color: '#a855f7' },
                 { key: 'bus', color: '#ef4444' },
-                { key: 'ambulance', color: '#f97316' },
+                { key: 'ambulance', color: '#ff3366' },
               ].map((item) => (
                 <div
                   key={item.key}
@@ -187,9 +161,9 @@ export default function CityPlanner() {
                 />
               ))}
             </div>
-            <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 dark:text-content/75">
+            <div className="flex flex-wrap gap-3 text-[11px] font-mono text-slate-600 dark:text-content/75">
               {Object.entries(vehicleMix).map(([k, v]) => (
-                <span key={k} className="font-mono capitalize">{k}: <strong>{v}</strong></span>
+                <span key={k} className="capitalize">{k}: <strong>{v}</strong></span>
               ))}
             </div>
           </div>
@@ -206,9 +180,9 @@ export default function CityPlanner() {
                     center={[z.lat, z.lng]}
                     radius={isTopGap ? 13 : 8}
                     pathOptions={{
-                      color: isTopGap ? '#dc2626' : '#0891b2',
-                      fillColor: isTopGap ? '#ef4444' : '#06b6d4',
-                      fillOpacity: isTopGap ? 0.65 : 0.4,
+                      color: isTopGap ? '#ff3366' : '#00f0ff',
+                      fillColor: isTopGap ? '#ff3366' : '#00f0ff',
+                      fillOpacity: isTopGap ? 0.6 : 0.35,
                       weight: 2,
                     }}
                   >
@@ -227,16 +201,15 @@ export default function CityPlanner() {
           </div>
         </div>
 
-        {/* Right: Data-Driven Bottleneck Recommendations + Budget Optimizer */}
         <div className="lg:col-span-5 flex flex-col gap-4">
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <h2 className="font-mono font-semibold text-sm text-cyan-700 dark:text-accent mb-3">Top Priority Corridor Actions</h2>
+            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-3">Corridor Gap Recommendations</h2>
             <ul className="space-y-2.5 text-xs">
               {corridors.slice(0, 5).map((z, i) => (
                 <li key={z.segment_id} className="p-2.5 bg-slate-50 dark:bg-cyber-bg rounded-lg border border-slate-200 dark:border-cyber-border space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900 dark:text-white">#{i + 1} {z.zone_id}</span>
-                    <span className="font-mono px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10px]">
+                    <span className="font-semibold">#{i + 1} {z.zone_id}</span>
+                    <span className="font-mono px-1.5 py-0.5 rounded bg-danger/15 text-danger text-[10px]">
                       Gap {z.gap_score}
                     </span>
                   </div>
@@ -247,15 +220,15 @@ export default function CityPlanner() {
           </div>
 
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <h2 className="font-mono font-semibold text-sm text-cyan-700 dark:text-accent mb-2">
-              Infrastructure Budget Optimizer (₹ {budgetLakhs}L)
+            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">
+              Budget Allocation (₹ {budgetLakhs}L)
             </h2>
             {allocation?.allocation?.length > 0 && (
               <div className="space-y-2 mb-4">
                 {allocation.allocation.map((a, i) => (
                   <div key={i} className="flex justify-between text-xs p-2 rounded bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
-                    <span className="font-medium">{a.intervention} × {a.count}</span>
-                    <span className="font-mono font-semibold text-cyan-700 dark:text-accent">₹{a.cost}L</span>
+                    <span>{a.intervention} × {a.count}</span>
+                    <span className="font-mono font-semibold text-slate-900 dark:text-accent">₹{a.cost}L</span>
                   </div>
                 ))}
               </div>
@@ -267,9 +240,9 @@ export default function CityPlanner() {
                     <span>{int.name}</span>
                     <span className="font-mono">₹{int.cost_lakhs}L · {int.impact}</span>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-200 dark:bg-cyber-bg overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-slate-200 dark:bg-cyber-bg overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-cyan-500/70"
+                      className="h-full rounded-full bg-accent/70"
                       style={{ width: `${Math.min(100, (int.cost_lakhs / 15) * 100)}%` }}
                     />
                   </div>

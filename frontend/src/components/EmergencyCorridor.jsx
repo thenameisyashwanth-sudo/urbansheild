@@ -1,23 +1,22 @@
 import { useState, useEffect, useRef } from 'react'
 import { MapContainer, useMap, CircleMarker, Marker, Popup } from 'react-leaflet'
 import L from 'leaflet'
-import { Ambulance, Radio, CheckCircle2, Eye, ShieldAlert, XCircle } from 'lucide-react'
+import { Ambulance, Radio, CheckCircle2, Eye, XCircle } from 'lucide-react'
 import MapTileLayer from './MapTileLayer'
 import { API_BASE, getWsUrl } from '../config'
 import {
-  verifyAmbulanceVote,
+  dispatchAmbulance,
   getAmbulanceVerificationStatus,
   resolveAmbulance,
-  visionVerifyAmbulance,
+  cctvVerifyAmbulance,
 } from '../hooks/useApi'
-import { useAuth } from '../auth/AuthProvider'
 
 const BANGALORE_CENTER = [12.9716, 77.5946]
 
 function createAmbulanceIcon() {
   return L.divIcon({
     className: 'custom-ambulance-marker',
-    html: `<div style="background:#ef4444;color:#fff;font-size:12px;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 0 14px rgba(239,68,68,0.9);">🚑</div>`,
+    html: `<div style="background:#ff3366;color:#fff;font-size:12px;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 0 14px rgba(255,51,102,0.9);">🚑</div>`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
@@ -31,7 +30,7 @@ function AmbulanceRoute({ route, etaSeconds, setEtaSeconds, activeStatus }) {
     if (!route?.coordinates?.length) return
     if (routeRef.current) map.removeLayer(routeRef.current)
     const latlngs = route.coordinates.map((c) => [c[0], c[1]])
-    const poly = L.polyline(latlngs, { color: '#f97316', weight: 6, opacity: 0.9 })
+    const poly = L.polyline(latlngs, { color: '#ffaa00', weight: 6, opacity: 0.9 })
     poly.addTo(map)
     map.fitBounds(poly.getBounds(), { padding: [40, 40] })
     routeRef.current = poly
@@ -49,29 +48,16 @@ function AmbulanceRoute({ route, etaSeconds, setEtaSeconds, activeStatus }) {
   return null
 }
 
-function DriverAlert({ show, message }) {
-  if (!show) return null
-  return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1000] bg-amber-400 text-slate-950 px-4 py-3 rounded-xl shadow-xl font-semibold text-sm animate-pulse border border-amber-500">
-      ⚠️ {message}
-    </div>
-  )
-}
-
-export default function EmergencyCorridor({ role = 'operator' }) {
-  const { user } = useAuth()
+export default function EmergencyCorridor() {
   const [ambulance, setAmbulance] = useState(null)
   const [ambPosIdx, setAmbPosIdx] = useState(0)
   const [etaSeconds, setEtaSeconds] = useState(0)
   const [emergencyLog, setEmergencyLog] = useState([])
   const [alerts, setAlerts] = useState([])
-  const [driverAlert, setDriverAlert] = useState(false)
   const [showRegisterModal, setShowRegisterModal] = useState(false)
   const [hospitalName, setHospitalName] = useState('')
   const [vehicleNumber, setVehicleNumber] = useState('')
   const [verificationStatus, setVerificationStatus] = useState(null)
-  const [voteError, setVoteError] = useState('')
-  const [userVoted, setUserVoted] = useState(false)
 
   const loadLog = () => fetch(`${API_BASE}/emergency-log`).then((r) => r.json()).then(setEmergencyLog).catch(() => {})
   const loadAlerts = () => fetch(`${API_BASE}/alerts`).then((r) => r.json()).then(setAlerts).catch(() => {})
@@ -96,7 +82,6 @@ export default function EmergencyCorridor({ role = 'operator' }) {
     }
   }, [ambulance?.log_id])
 
-  // Animate moving ambulance marker along the OSRM route
   useEffect(() => {
     const coords = ambulance?.route?.coordinates
     if (!coords?.length || ambulance?.status === 'resolved') return
@@ -124,11 +109,7 @@ export default function EmergencyCorridor({ role = 'operator' }) {
             total_votes: 0,
             no_percent: 0,
           })
-          setUserVoted(false)
-          setVoteError('')
           setEtaSeconds(Math.round((data.payload.eta_minutes || 10) * 60))
-          setDriverAlert(true)
-          setTimeout(() => setDriverAlert(false), 8000)
           loadLog()
           loadAlerts()
         }
@@ -147,40 +128,13 @@ export default function EmergencyCorridor({ role = 'operator' }) {
   const handleDispatch = async () => {
     setShowRegisterModal(false)
     try {
-      const body = {}
-      if (hospitalName.trim()) body.hospital_or_provider_name = hospitalName.trim()
-      if (vehicleNumber.trim()) body.vehicle_number = vehicleNumber.trim()
-      const r = await fetch(`${API_BASE}/ambulance/dispatch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const d = await r.json()
+      const d = await dispatchAmbulance(null, null, hospitalName.trim() || null, vehicleNumber.trim() || null)
       setAmbulance(d)
       setVerificationStatus({ verification_status: 'pending', yes_votes: 0, no_votes: 0, total_votes: 0, no_percent: 0 })
-      setUserVoted(false)
-      setVoteError('')
       setEtaSeconds(Math.round((d.eta_minutes || 10) * 60))
-      setDriverAlert(true)
-      setTimeout(() => setDriverAlert(false), 8000)
       loadLog()
       loadAlerts()
     } catch (_) {}
-  }
-
-  const handleVerifyVote = async (vote) => {
-    if (!ambulance?.log_id || userVoted) return
-    setVoteError('')
-    try {
-      const lat = ambulance?.origin?.lat ?? 12.97
-      const lng = ambulance?.origin?.lng ?? 77.59
-      const voterId = user?.uid || 'citizen_guest'
-      await verifyAmbulanceVote(ambulance.log_id, lat, lng, vote, voterId)
-      setUserVoted(true)
-      getAmbulanceVerificationStatus(ambulance.log_id).then(setVerificationStatus).catch(() => {})
-    } catch (e) {
-      setVoteError(e?.message || 'Failed to submit vote')
-    }
   }
 
   const handleResolve = async () => {
@@ -192,10 +146,10 @@ export default function EmergencyCorridor({ role = 'operator' }) {
     } catch (_) {}
   }
 
-  const handleVisionAudit = async (authentic) => {
+  const handleCctvVerify = async (authentic) => {
     if (!ambulance?.log_id) return
     try {
-      const updated = await visionVerifyAmbulance(ambulance.log_id, authentic)
+      const updated = await cctvVerifyAmbulance(ambulance.log_id, authentic)
       setVerificationStatus((prev) => (prev ? { ...prev, ...updated } : updated))
       if (!authentic) setAmbulance((prev) => (prev ? { ...prev, status: 'resolved' } : prev))
       loadLog()
@@ -210,19 +164,18 @@ export default function EmergencyCorridor({ role = 'operator' }) {
 
   return (
     <div className="h-full flex flex-col">
-      {/* Registration Modal */}
       {showRegisterModal && (
         <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowRegisterModal(false)}>
-          <div className="bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border rounded-xl shadow-2xl p-6 w-full max-w-md mx-4 text-slate-900 dark:text-content" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">
-              <Ambulance className="w-5 h-5 text-rose-500" /> Dispatch Emergency Corridor
+          <div className="bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border rounded-xl shadow-2xl p-6 w-full max-w-md mx-4" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-mono font-semibold text-slate-900 dark:text-accent mb-1 flex items-center gap-2">
+              <Ambulance className="w-5 h-5 text-danger" /> Dispatch Emergency Corridor
             </h3>
             <p className="text-xs text-slate-600 dark:text-content/70 mb-4">
-              Dispatches an ambulance route and automatically triggers Green-Wave signal preemption along intersecting corridors.
+              Dispatches an ambulance route and activates Green-Wave signal preemption along intersecting corridors.
             </p>
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium mb-1">Hospital or Provider Name</label>
+                <label className="block text-xs font-mono mb-1">Hospital or Provider Name</label>
                 <input
                   type="text"
                   value={hospitalName}
@@ -232,7 +185,7 @@ export default function EmergencyCorridor({ role = 'operator' }) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1">Vehicle Number</label>
+                <label className="block text-xs font-mono mb-1">Vehicle Number</label>
                 <input
                   type="text"
                   value={vehicleNumber}
@@ -243,10 +196,10 @@ export default function EmergencyCorridor({ role = 'operator' }) {
               </div>
             </div>
             <div className="flex gap-3 mt-6">
-              <button onClick={() => setShowRegisterModal(false)} className="flex-1 px-4 py-2 border border-slate-300 dark:border-cyber-border rounded-lg text-sm font-medium hover:bg-slate-100 dark:hover:bg-cyber-bg">
+              <button onClick={() => setShowRegisterModal(false)} className="flex-1 px-4 py-2 border border-slate-300 dark:border-cyber-border rounded-lg text-xs font-mono">
                 Cancel
               </button>
-              <button onClick={handleDispatch} className="flex-1 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg font-medium text-sm">
+              <button onClick={handleDispatch} className="flex-1 px-4 py-2 bg-accent/20 border border-accent text-slate-900 dark:text-accent rounded-lg font-mono font-semibold text-xs">
                 Dispatch &amp; Preempt
               </button>
             </div>
@@ -254,26 +207,25 @@ export default function EmergencyCorridor({ role = 'operator' }) {
         </div>
       )}
 
-      {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900 dark:text-accent">Emergency Corridor — Green-Wave Dispatch</h1>
-          <p className="text-xs text-slate-500 dark:text-content/60">OSRM real-road routing with automatic traffic signal preemption and crowdsourced verification</p>
+          <h1 className="text-lg font-mono font-semibold text-slate-900 dark:text-accent">Emergency Corridor — Green-Wave Control</h1>
+          <p className="text-xs text-slate-500 dark:text-content/60">OSRM real-road routing, live signal preemption, and CCTV dispute resolution</p>
         </div>
         <div className="flex items-center gap-2">
-          {ambulance && ambulance.status !== 'resolved' && role === 'operator' && (
+          {ambulance && ambulance.status !== 'resolved' && (
             <button
               onClick={handleResolve}
-              className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium flex items-center gap-1.5"
+              className="px-3 py-2 bg-success/20 border border-success/50 text-emerald-800 dark:text-success rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" /> Mark Resolved
             </button>
           )}
           <button
             onClick={() => setShowRegisterModal(true)}
-            className="px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg font-medium text-sm flex items-center gap-2"
+            className="px-4 py-2 bg-accent/15 border border-accent text-slate-900 dark:text-accent rounded-lg font-mono font-semibold text-xs flex items-center gap-2 hover:bg-accent/25"
           >
-            <Ambulance className="w-4 h-4" /> Ambulance Dispatch
+            <Ambulance className="w-4 h-4" /> Dispatch Ambulance
           </button>
         </div>
       </div>
@@ -284,12 +236,12 @@ export default function EmergencyCorridor({ role = 'operator' }) {
             <MapTileLayer />
             <AmbulanceRoute route={route} etaSeconds={etaSeconds} setEtaSeconds={setEtaSeconds} activeStatus={ambulance?.status} />
             {ambulance?.origin && (
-              <CircleMarker center={[ambulance.origin.lat, ambulance.origin.lng]} radius={8} pathOptions={{ color: '#0A0F1E', fillColor: '#22c55e', fillOpacity: 1 }}>
+              <CircleMarker center={[ambulance.origin.lat, ambulance.origin.lng]} radius={8} pathOptions={{ color: '#0A0F1E', fillColor: '#00ff88', fillOpacity: 1 }}>
                 <Popup>Dispatch Origin</Popup>
               </CircleMarker>
             )}
             {ambulance?.destination && (
-              <CircleMarker center={[ambulance.destination.lat, ambulance.destination.lng]} radius={10} pathOptions={{ color: '#dc2626', fillColor: '#ef4444', fillOpacity: 1 }}>
+              <CircleMarker center={[ambulance.destination.lat, ambulance.destination.lng]} radius={10} pathOptions={{ color: '#ff3366', fillColor: '#ff3366', fillOpacity: 1 }}>
                 <Popup>Hospital Destination</Popup>
               </CircleMarker>
             )}
@@ -301,47 +253,39 @@ export default function EmergencyCorridor({ role = 'operator' }) {
           </MapContainer>
 
           {ambulance && (
-            <div className="absolute top-3 left-3 z-[500] bg-white/95 dark:bg-cyber-card/95 backdrop-blur border border-slate-200 dark:border-cyber-border rounded-xl p-3.5 shadow-lg text-sm space-y-1.5 max-w-xs text-slate-900 dark:text-content">
+            <div className="absolute top-3 left-3 z-[500] bg-white/95 dark:bg-cyber-card/95 backdrop-blur border border-slate-200 dark:border-cyber-border rounded-xl p-3.5 shadow-lg text-xs space-y-1.5 max-w-xs">
               <div className="flex items-center justify-between gap-3">
-                <span className="font-mono text-cyan-700 dark:text-accent font-bold">
+                <span className="font-mono text-slate-900 dark:text-accent font-bold">
                   {ambulance.status === 'resolved'
                     ? 'CORRIDOR RESOLVED'
                     : `ETA: ${Math.floor(etaSeconds / 60)}:${String(etaSeconds % 60).padStart(2, '0')}`}
                 </span>
                 {ambulance.status !== 'resolved' && ambulance.green_wave_roads?.length > 0 && (
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-success/20 text-emerald-700 dark:text-success flex items-center gap-1">
                     <Radio className="w-3 h-3" /> GREEN WAVE
                   </span>
                 )}
               </div>
-              <div className="text-xs text-slate-600 dark:text-content/75">
+              <div className="text-slate-600 dark:text-content/75">
                 {ambulance.origin?.name} → {ambulance.destination?.name}
               </div>
-              {(ambulance.hospital_or_provider_name || ambulance.vehicle_number) && (
-                <div className="text-xs text-slate-500 dark:text-content/60 pt-1 border-t border-slate-200 dark:border-cyber-border">
-                  {ambulance.hospital_or_provider_name && <div>{ambulance.hospital_or_provider_name}</div>}
-                  {ambulance.vehicle_number && <div className="font-mono">{ambulance.vehicle_number}</div>}
-                </div>
-              )}
               {verificationStatus && (
-                <div className="text-xs pt-1">
-                  <span className={`font-medium ${
-                    verificationStatus.verification_status === 'crowdsource_verified' || verificationStatus.verification_status === 'vision_verified'
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : verificationStatus.verification_status === 'disputed'
-                      ? 'text-amber-600 dark:text-amber-400'
+                <div className="pt-1 font-mono">
+                  <span className={
+                    verificationStatus.verification_status === 'disputed'
+                      ? 'text-warn'
                       : verificationStatus.verification_status === 'rejected'
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-slate-500 dark:text-content/70'
-                  }`}>
+                      ? 'text-danger'
+                      : 'text-emerald-700 dark:text-success'
+                  }>
                     {verificationStatus.verification_status === 'crowdsource_verified' && '✓ Crowdsource Verified'}
-                    {verificationStatus.verification_status === 'vision_verified' && '✓ Vision AI Verified'}
-                    {verificationStatus.verification_status === 'disputed' && '⚠ Disputed — Vision AI Audit Needed'}
-                    {verificationStatus.verification_status === 'rejected' && '✗ Rejected by Vision AI'}
-                    {verificationStatus.verification_status === 'pending' && 'Verification pending'}
+                    {verificationStatus.verification_status === 'vision_verified' && '✓ CCTV Verified'}
+                    {verificationStatus.verification_status === 'disputed' && '⚠ Disputed — CCTV Check Needed'}
+                    {verificationStatus.verification_status === 'rejected' && '✗ Rejected by Control Room'}
+                    {verificationStatus.verification_status === 'pending' && 'Awaiting Citizen Votes'}
                   </span>
                   {verificationStatus.total_votes > 0 && (
-                    <span className="ml-1.5 text-slate-500 dark:text-content/60 font-mono">
+                    <span className="ml-1.5 text-slate-500 dark:text-content/60">
                       ({verificationStatus.yes_votes}✓ / {verificationStatus.no_votes}✗)
                     </span>
                   )}
@@ -351,94 +295,58 @@ export default function EmergencyCorridor({ role = 'operator' }) {
           )}
         </div>
 
-        {/* Right Panel */}
-        <aside className="w-full lg:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card overflow-auto p-4 text-slate-900 dark:text-content space-y-4">
+        <aside className="w-full lg:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card overflow-auto p-4 space-y-4">
           <div>
-            <h2 className="font-mono font-semibold text-sm text-cyan-700 dark:text-accent mb-2">Corridor Alerts &amp; Verification</h2>
+            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">Corridor Status &amp; CCTV Audit</h2>
             {ambulance ? (
               <div className="space-y-3">
-                <div className="p-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-lg text-xs space-y-1">
-                  <div className="font-semibold text-amber-800 dark:text-amber-300">
-                    AMBULANCE ALERT: {ambulance.origin?.name} → {ambulance.destination?.name} (ETA {ambulance.eta_minutes} min)
+                <div className="p-3 bg-warn/10 border border-warn/40 rounded-lg text-xs space-y-1">
+                  <div className="font-mono font-semibold text-amber-800 dark:text-warn">
+                    AMBULANCE: {ambulance.origin?.name} → {ambulance.destination?.name} ({ambulance.eta_minutes} min)
                   </div>
                   <div className="text-slate-700 dark:text-content/80">Route: {roadNames}</div>
                   {ambulance.green_wave_roads?.length > 0 && (
-                    <div className="text-emerald-700 dark:text-emerald-300 font-mono">
-                      Green-Wave Preempted: {ambulance.green_wave_roads.join(', ')}
+                    <div className="text-emerald-700 dark:text-success font-mono">
+                      Green-Wave: {ambulance.green_wave_roads.join(', ')}
                     </div>
                   )}
                 </div>
 
-                {/* Crowdsourced Verification */}
-                <div className="p-3 bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border rounded-lg text-sm">
-                  <div className="font-medium text-xs mb-1">Nearby Driver Check: Is this really an ambulance?</div>
-                  <p className="text-[11px] text-slate-500 dark:text-content/60 mb-2">
-                    &gt;20% &quot;No&quot; votes escalate to CCTV / Vision AI verification.
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleVerifyVote('yes')}
-                      disabled={userVoted}
-                      className="flex-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-medium disabled:opacity-50"
-                    >
-                      Yes (Authentic)
-                    </button>
-                    <button
-                      onClick={() => handleVerifyVote('no')}
-                      disabled={userVoted}
-                      className="flex-1 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-medium disabled:opacity-50"
-                    >
-                      No (Misuse)
-                    </button>
+                {verificationStatus?.verification_status === 'disputed' && (
+                  <div className="p-3 bg-slate-50 dark:bg-cyber-bg border border-warn/50 rounded-lg space-y-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-mono font-semibold text-amber-700 dark:text-warn">
+                      <Eye className="w-4 h-4" /> Control Room CCTV Spot-Check
+                    </div>
+                    <p className="text-slate-600 dark:text-content/70">
+                      &gt;20% of nearby citizens flagged this dispatch. Verify via junction CCTV before keeping Green-Wave active.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => handleCctvVerify(true)}
+                        className="flex-1 py-1.5 px-2 rounded bg-success/20 border border-success/40 text-emerald-800 dark:text-success font-mono font-medium"
+                      >
+                        Confirm Authentic
+                      </button>
+                      <button
+                        onClick={() => handleCctvVerify(false)}
+                        className="flex-1 py-1.5 px-2 rounded bg-danger/20 border border-danger/40 text-danger font-mono font-medium flex items-center justify-center gap-1"
+                      >
+                        <XCircle className="w-3.5 h-3.5" /> Reject Fake
+                      </button>
+                    </div>
                   </div>
-                  {userVoted && <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-2">Vote recorded for your account.</p>}
-                  {voteError && <p className="text-xs text-rose-600 dark:text-rose-400 mt-2">{voteError}</p>}
-
-                  {/* Vision AI Resolution Controls for Operator */}
-                  {role === 'operator' && verificationStatus?.verification_status === 'disputed' && (
-                    <div className="mt-3 pt-3 border-t border-slate-200 dark:border-cyber-border space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                        <Eye className="w-3.5 h-3.5" /> Vision AI / CCTV Audit Required
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleVisionAudit(true)}
-                          className="flex-1 py-1.5 px-2 rounded bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-medium"
-                        >
-                          Verify Authentic
-                        </button>
-                        <button
-                          onClick={() => handleVisionAudit(false)}
-                          className="flex-1 py-1.5 px-2 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium flex items-center justify-center gap-1"
-                        >
-                          <XCircle className="w-3.5 h-3.5" /> Reject Fake
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
             ) : (
-              <p className="text-xs text-slate-500 dark:text-content/60">No active ambulance dispatch. Click Ambulance Dispatch to activate a Green Wave corridor.</p>
+              <p className="text-xs text-slate-500 dark:text-content/60">No active ambulance dispatch.</p>
             )}
           </div>
 
           <div>
-            <h3 className="font-mono font-semibold text-xs text-slate-600 dark:text-content/70 uppercase tracking-wider mb-2">Recent Alerts</h3>
-            <div className="space-y-1.5 max-h-40 overflow-auto">
-              {alerts.slice(0, 8).map((a) => (
-                <div key={a.id} className="text-xs p-2 bg-slate-50 dark:bg-cyber-bg rounded border border-slate-200 dark:border-cyber-border">
-                  <span className="font-mono text-cyan-700 dark:text-accent uppercase">{a.channel}</span> — {a.title}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <h2 className="font-mono font-semibold text-sm text-cyan-700 dark:text-accent mb-2">Emergency Dispatch Log</h2>
+            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">Emergency Dispatch Log</h2>
             <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-cyber-border">
               <table className="w-full text-xs">
-                <thead className="bg-slate-100 dark:bg-cyber-bg">
+                <thead className="bg-slate-100 dark:bg-cyber-bg font-mono">
                   <tr className="border-b border-slate-200 dark:border-cyber-border text-slate-600 dark:text-content/70">
                     <th className="text-left py-1.5 px-2">Time</th>
                     <th className="text-left py-1.5 px-1">Vehicle</th>
@@ -452,15 +360,7 @@ export default function EmergencyCorridor({ role = 'operator' }) {
                       <td className="py-1.5 px-2 font-mono">{e.created_at?.slice(11, 19)}</td>
                       <td className="py-1.5 px-1 truncate max-w-[90px]">{e.vehicle_number || e.kind}</td>
                       <td className="py-1.5 px-1 text-right font-mono">{e.eta_minutes != null ? `${e.eta_minutes}m` : '—'}</td>
-                      <td className="py-1.5 px-2 text-right">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                          e.status === 'resolved'
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                        }`}>
-                          {e.status}
-                        </span>
-                      </td>
+                      <td className="py-1.5 px-2 text-right font-mono">{e.status}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -469,8 +369,6 @@ export default function EmergencyCorridor({ role = 'operator' }) {
           </div>
         </aside>
       </div>
-
-      <DriverAlert show={driverAlert} message="Ambulance approaching — Green-Wave active, move to the left" />
     </div>
   )
 }

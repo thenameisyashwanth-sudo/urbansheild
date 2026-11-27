@@ -1,7 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import { API_BASE, getWsUrl } from '../config'
+import { OP_TOKEN_KEY } from '../auth/AuthProvider'
 
 const API = API_BASE
+
+function opHeaders(extra = {}) {
+  const token = localStorage.getItem(OP_TOKEN_KEY)
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : extra
+}
 
 export function useLiveStats() {
   const [stats, setStats] = useState({})
@@ -84,50 +90,51 @@ export function useTrafficWebSocket(setTraffic) {
   return wsStatus
 }
 
+// ---------- Operator Protected Actions ----------
 export async function setTrafficScenario(scenario) {
   const r = await fetch(`${API}/scenario`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: opHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ scenario }),
   })
+  if (!r.ok) throw new Error('Operator authorization required')
+  return r.json()
+}
+
+export async function overrideSignal(segmentId, mode) {
+  const r = await fetch(`${API}/signals/${segmentId}/override`, {
+    method: 'POST',
+    headers: opHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ mode }),
+  })
+  if (!r.ok) throw new Error('Failed to override signal')
   return r.json()
 }
 
 export async function reportRoadIncident(segmentId, kind = 'accident', severity = 'high', description = '') {
   const r = await fetch(`${API}/incidents/road`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: opHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ segment_id: segmentId, kind, severity, description: description || undefined }),
+  })
+  if (!r.ok) throw new Error('Operator authorization required')
+  return r.json()
+}
+
+export async function approveCitizenHazard(incidentId, approve = true) {
+  const r = await fetch(`${API}/incidents/road/${incidentId}/approve?approve=${approve}`, {
+    method: 'POST',
+    headers: opHeaders(),
   })
   return r.json()
 }
 
 export async function clearRoadIncident(segmentId) {
-  const r = await fetch(`${API}/incidents/road/${segmentId}`, { method: 'DELETE' })
-  return r.json()
-}
-
-export async function triggerSOS(lat, lng, user_name = 'Citizen User', blood_type = 'O+', contact_phone = null, contact_name = null, include_112 = true) {
-  const body = { lat, lng, user_name, blood_type, include_112 }
-  if (contact_phone) body.contact_phone = contact_phone
-  if (contact_name) body.contact_name = contact_name
-  const r = await fetch(`${API}/sos/trigger`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+  const r = await fetch(`${API}/incidents/road/${segmentId}`, {
+    method: 'DELETE',
+    headers: opHeaders(),
   })
   return r.json()
-}
-
-export async function updateSosStatus(sosId, status = 'resolved') {
-  const r = await fetch(`${API}/sos/${sosId}/resolve?status=${encodeURIComponent(status)}`, { method: 'POST' })
-  return r.json()
-}
-
-export async function reverseGeocode(lat, lng) {
-  const r = await fetch(`${API}/geocode/reverse?lat=${lat}&lng=${lng}`)
-  const d = await r.json()
-  return d.address || `${lat.toFixed(4)}, ${lng.toFixed(4)}`
 }
 
 export async function dispatchAmbulance(origin, dest, hospitalOrProviderName = null, vehicleNumber = null) {
@@ -138,20 +145,86 @@ export async function dispatchAmbulance(origin, dest, hospitalOrProviderName = n
   if (vehicleNumber) body.vehicle_number = vehicleNumber
   const r = await fetch(`${API}/ambulance/dispatch`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: opHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   })
   return r.json()
 }
 
 export async function resolveAmbulance(logId) {
-  const r = await fetch(`${API}/ambulance/${logId}/resolve`, { method: 'POST' })
+  const r = await fetch(`${API}/ambulance/${logId}/resolve`, {
+    method: 'POST',
+    headers: opHeaders(),
+  })
   return r.json()
 }
 
-export async function visionVerifyAmbulance(logId, authentic = true) {
-  const r = await fetch(`${API}/ambulance/${logId}/vision-verify?authentic=${authentic}`, { method: 'POST' })
+export async function cctvVerifyAmbulance(logId, authentic = true) {
+  const r = await fetch(`${API}/ambulance/${logId}/cctv-verify?authentic=${authentic}`, {
+    method: 'POST',
+    headers: opHeaders(),
+  })
   return r.json()
+}
+
+export async function updateSosStatus(sosId, status = 'resolved') {
+  const r = await fetch(`${API}/sos/${sosId}/resolve?status=${encodeURIComponent(status)}`, {
+    method: 'POST',
+    headers: opHeaders(),
+  })
+  return r.json()
+}
+
+export async function fetchOperatorCommandFeed() {
+  const r = await fetch(`${API}/operator/command-feed`, {
+    headers: opHeaders(),
+  })
+  if (!r.ok) throw new Error('Unauthorized')
+  return r.json()
+}
+
+// ---------- Citizen Actions ----------
+export async function reportCitizenHazard(segmentId, kind = 'accident', description = '', reportedBy = 'Citizen') {
+  const r = await fetch(`${API}/hazards/report`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ segment_id: segmentId, kind, description: description || undefined, reported_by: reportedBy }),
+  })
+  return r.json()
+}
+
+export async function triggerSOS(
+  lat,
+  lng,
+  user_name = 'Citizen User',
+  blood_type = 'O+',
+  contact_phone = null,
+  contact_name = null,
+  include_112 = true,
+  user_uid = null
+) {
+  const body = { lat, lng, user_name, blood_type, include_112 }
+  if (user_uid) body.user_uid = user_uid
+  if (contact_phone) body.contact_phone = contact_phone
+  if (contact_name) body.contact_name = contact_name
+  const r = await fetch(`${API}/sos/trigger`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return r.json()
+}
+
+export async function fetchSosHistory(userUid = null) {
+  const url = userUid ? `${API}/sos/history?user_uid=${encodeURIComponent(userUid)}` : `${API}/sos/history`
+  const r = await fetch(url, { headers: opHeaders() })
+  return r.json()
+}
+
+export async function reverseGeocode(lat, lng) {
+  const r = await fetch(`${API}/geocode/reverse?lat=${lat}&lng=${lng}`)
+  const d = await r.json()
+  return d.address || `${lat.toFixed(4)}, ${lng.toFixed(4)}`
 }
 
 export async function verifyAmbulanceVote(logId, lat, lng, vote, userId = 'anonymous') {
@@ -178,8 +251,9 @@ export async function getRoute(originLat, originLng, destLat, destLng) {
   return r.json()
 }
 
-export async function reportDeviation(user_name, lat, lng, expected_route, contact_phone = null, contact_name = null) {
+export async function reportDeviation(user_name, lat, lng, expected_route, contact_phone = null, contact_name = null, user_uid = null) {
   const body = { user_name, lat, lng, expected_route }
+  if (user_uid) body.user_uid = user_uid
   if (contact_phone) body.contact_phone = contact_phone
   if (contact_name) body.contact_name = contact_name
   await fetch(`${API}/safe-travel/deviation`, {

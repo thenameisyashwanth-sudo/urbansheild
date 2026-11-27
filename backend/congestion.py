@@ -1,5 +1,6 @@
 """
-Congestion index, live signal phase simulation, Green-Wave preemption, and signal recommendations.
+Congestion index, live signal phase simulation, operator signal overrides,
+Green-Wave preemption, and PCU-weighted signal recommendations.
 """
 import time
 from typing import List, Dict, Any, Optional
@@ -40,32 +41,43 @@ def recommended_green_time(
     return round((weighted / total_vehicles) * 10, 1)
 
 
-def _signal_phase_for_segment(seg_id: int, green_seconds: float, green_wave: bool) -> Dict[str, Any]:
-    """Deterministic cycling signal state (GREEN/YELLOW/RED) or forced GREEN when preempted."""
+def _signal_phase_for_segment(
+    seg_id: int,
+    green_seconds: float,
+    green_wave: bool,
+    override_mode: str = "auto",
+) -> Dict[str, Any]:
+    """Compute live signal phase respecting Green-Wave preemption > Operator Override > Adaptive cycle."""
     if green_wave:
-        return {"phase": "GREEN", "phase_seconds_left": 45, "green_wave": True}
+        return {"phase": "GREEN", "phase_seconds_left": 45, "green_wave": True, "override": override_mode}
+    if override_mode == "force_green":
+        return {"phase": "GREEN", "phase_seconds_left": 99, "green_wave": False, "override": "force_green"}
+    if override_mode == "force_red":
+        return {"phase": "RED", "phase_seconds_left": 99, "green_wave": False, "override": "force_red"}
+
     cycle_green = max(20, min(60, int(round(green_seconds))))
     cycle_yellow = 4
     cycle_red = 30
     total = cycle_green + cycle_yellow + cycle_red
-    # Stagger each intersection by 17s so corridors show realistic mixed phases
     t = int(time.time() + seg_id * 17) % total
     if t < cycle_green:
-        return {"phase": "GREEN", "phase_seconds_left": cycle_green - t, "green_wave": False}
+        return {"phase": "GREEN", "phase_seconds_left": cycle_green - t, "green_wave": False, "override": "auto"}
     if t < cycle_green + cycle_yellow:
-        return {"phase": "YELLOW", "phase_seconds_left": cycle_green + cycle_yellow - t, "green_wave": False}
-    return {"phase": "RED", "phase_seconds_left": total - t, "green_wave": False}
+        return {"phase": "YELLOW", "phase_seconds_left": cycle_green + cycle_yellow - t, "green_wave": False, "override": "auto"}
+    return {"phase": "RED", "phase_seconds_left": total - t, "green_wave": False, "override": "auto"}
 
 
 def compute_segment_stats(
     vehicles: List[Dict[str, Any]],
     active_incidents: Optional[Dict[int, Dict[str, Any]]] = None,
     green_wave_segment_ids: Optional[set] = None,
+    signal_overrides: Optional[Dict[int, str]] = None,
 ) -> List[Dict[str, Any]]:
     """Aggregate vehicles by segment and compute congestion, incident impact, and signal state."""
     segments = get_road_segments()
     incidents_map = active_incidents or {}
     gw_ids = green_wave_segment_ids or set()
+    overrides = signal_overrides or {}
 
     by_seg: Dict[int, List[Dict]] = {s["id"]: [] for s in segments}
     for v in vehicles:
@@ -79,7 +91,6 @@ def compute_segment_stats(
         vs = by_seg.get(sid, [])
         count = len(vs)
         inc = incidents_map.get(sid)
-        # Road incident reduces effective capacity by 55%
         effective_capacity = int(seg.get("capacity", 50) * (0.45 if inc else 1.0))
         max_speed = seg.get("max_speed_kmh", 40)
         avg_speed = sum(v.get("speed_kmh", 0) for v in vs) / count if count else max_speed * 0.8
@@ -98,7 +109,8 @@ def compute_segment_stats(
             green = round(min(75.0, green * 1.25), 1)
 
         is_gw = sid in gw_ids or ambulance > 0
-        signal = _signal_phase_for_segment(sid, green, is_gw)
+        override_mode = overrides.get(sid, "auto")
+        signal = _signal_phase_for_segment(sid, green, is_gw, override_mode)
 
         result.append({
             "segment_id": sid,
@@ -116,6 +128,7 @@ def compute_segment_stats(
             "recommended_green_seconds": green,
             "signal_phase": signal["phase"],
             "signal_seconds_left": signal["phase_seconds_left"],
+            "signal_override": signal["override"],
             "green_wave": signal["green_wave"],
             "incident": inc,
             "vehicle_mix": {"bike": bike, "car": car, "auto": auto, "truck": truck, "bus": bus, "ambulance": ambulance},

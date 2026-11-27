@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Shield, User, MapPin, Calendar, Home, Phone, Hash } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import Globe3DDemo from '../components/ui/3d-globe-demo'
@@ -318,6 +319,14 @@ export default function Login() {
         <p className="mt-8 text-xs text-slate-500 dark:text-content/50 text-center">
           Your data is stored securely in Firebase. Emergency contacts and SOS features require a complete profile.
         </p>
+        <div className="mt-4 text-center">
+          <Link
+            to="/operator/login"
+            className="inline-block text-xs font-mono text-accent/90 hover:text-accent underline underline-offset-4"
+          >
+            Traffic Control Operator? Sign in to Command Center →
+          </Link>
+        </div>
       </div>
     </div>
   )

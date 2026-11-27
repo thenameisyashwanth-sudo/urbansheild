@@ -24,24 +24,30 @@ def get_db():
 
 def init_db():
     Base.metadata.create_all(bind=engine)
-    _migrate_ambulance_verification()
+    _run_migrations()
 
 
-def _migrate_ambulance_verification():
-    """Add ambulance verification columns to existing emergency_log table."""
+def _run_migrations():
+    """Add new columns safely to existing SQLite/Postgres tables."""
     from sqlalchemy import text
+    migrations = [
+        ("emergency_log", "hospital_or_provider_name", "VARCHAR(256)"),
+        ("emergency_log", "vehicle_number", "VARCHAR(64)"),
+        ("emergency_log", "yes_votes", "INTEGER DEFAULT 0"),
+        ("emergency_log", "no_votes", "INTEGER DEFAULT 0"),
+        ("emergency_log", "verification_status", "VARCHAR(32) DEFAULT 'pending'"),
+        ("emergency_log", "vision_verified", "INTEGER"),
+        ("sos_events", "user_uid", "VARCHAR(128)"),
+        ("deviation_alerts", "user_uid", "VARCHAR(128)"),
+        ("road_incidents", "source", "VARCHAR(32) DEFAULT 'operator'"),
+        ("road_incidents", "reported_by", "VARCHAR(128)"),
+        ("road_incidents", "status", "VARCHAR(32) DEFAULT 'active'"),
+    ]
     conn = engine.connect()
     try:
-        for col, col_type in [
-            ("hospital_or_provider_name", "VARCHAR(256)"),
-            ("vehicle_number", "VARCHAR(64)"),
-            ("yes_votes", "INTEGER DEFAULT 0"),
-            ("no_votes", "INTEGER DEFAULT 0"),
-            ("verification_status", "VARCHAR(32) DEFAULT 'pending'"),
-            ("vision_verified", "INTEGER"),  # 1=True, 0=False, NULL=pending
-        ]:
+        for table, col, col_type in migrations:
             try:
-                conn.execute(text(f"ALTER TABLE emergency_log ADD COLUMN {col} {col_type}"))
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"))
                 conn.commit()
             except Exception:
                 conn.rollback()
@@ -66,7 +72,7 @@ class RoadSegment(Base):
 class VehicleEvent(Base):
     __tablename__ = "vehicle_events"
     id = Column(Integer, primary_key=True, index=True)
-    vehicle_type = Column(String(32))  # bike, car, auto, truck, bus, ambulance
+    vehicle_type = Column(String(32))
     segment_id = Column(Integer)
     lat = Column(Float)
     lng = Column(Float)
@@ -75,7 +81,7 @@ class VehicleEvent(Base):
 
 
 class RoadIncident(Base):
-    """Operator-reported or simulated roadblock/accident on a road segment."""
+    """Operator-activated or Citizen-reported roadblock/accident on a road segment."""
     __tablename__ = "road_incidents"
     id = Column(Integer, primary_key=True, index=True)
     segment_id = Column(Integer, nullable=False, index=True)
@@ -83,6 +89,9 @@ class RoadIncident(Base):
     kind = Column(String(32), default="accident")  # accident | roadwork | waterlogging
     severity = Column(String(16), default="high")  # medium | high
     description = Column(String(256), default="Traffic incident reported")
+    source = Column(String(32), default="operator")  # operator | citizen
+    reported_by = Column(String(128), nullable=True)
+    status = Column(String(32), default="active")  # pending | active | resolved
     active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
@@ -104,7 +113,7 @@ class TrafficSnapshot(Base):
 class EmergencyLog(Base):
     __tablename__ = "emergency_log"
     id = Column(Integer, primary_key=True, index=True)
-    kind = Column(String(32))  # ambulance, sos, deviation
+    kind = Column(String(32))
     origin_lat = Column(Float)
     origin_lng = Column(Float)
     destination_lat = Column(Float)
@@ -112,17 +121,15 @@ class EmergencyLog(Base):
     route_geojson = Column(Text, nullable=True)
     road_names = Column(Text, nullable=True)
     eta_minutes = Column(Float, nullable=True)
-    status = Column(String(32), default="active")  # active, responding, resolved
+    status = Column(String(32), default="active")
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
-    # Ambulance verification: hospital/private name + vehicle number (accepted as-is)
     hospital_or_provider_name = Column(String(256), nullable=True)
     vehicle_number = Column(String(64), nullable=True)
-    # Crowdsource: yes_votes, no_votes; >20% no triggers Vision AI check
     yes_votes = Column(Integer, default=0)
     no_votes = Column(Integer, default=0)
-    verification_status = Column(String(32), default="pending")  # pending, crowdsource_verified, vision_verified, disputed, rejected
-    vision_verified = Column(Boolean, nullable=True)  # True/False after Vision AI check; None = not checked
+    verification_status = Column(String(32), default="pending")
+    vision_verified = Column(Boolean, nullable=True)
 
 
 class AmbulanceVerificationVote(Base):
@@ -130,10 +137,10 @@ class AmbulanceVerificationVote(Base):
     __tablename__ = "ambulance_verification_votes"
     id = Column(Integer, primary_key=True, index=True)
     ambulance_log_id = Column(Integer, nullable=False, index=True)
-    user_id = Column(String(128), default="anonymous")  # device id or user id
+    user_id = Column(String(128), default="anonymous")
     lat = Column(Float)
     lng = Column(Float)
-    vote = Column(String(8), nullable=False)  # yes | no
+    vote = Column(String(8), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -141,9 +148,10 @@ class AmbulanceVerificationVote(Base):
 class SOSEvent(Base):
     __tablename__ = "sos_events"
     id = Column(Integer, primary_key=True, index=True)
+    user_uid = Column(String(128), nullable=True, index=True)
     lat = Column(Float)
     lng = Column(Float)
-    user_name = Column(String(128), default="Demo User")
+    user_name = Column(String(128), default="Citizen User")
     blood_type = Column(String(8), default="O+")
     status = Column(String(32), default="active")  # active, responding, resolved
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -151,11 +159,11 @@ class SOSEvent(Base):
     address = Column(String(256), nullable=True)
 
 
-# ---------- Alerts (WhatsApp/SMS simulation log) ----------
+# ---------- Alerts ----------
 class Alert(Base):
     __tablename__ = "alerts"
     id = Column(Integer, primary_key=True, index=True)
-    channel = Column(String(32))  # whatsapp, sms, 112
+    channel = Column(String(32))
     title = Column(String(128))
     body = Column(Text)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -166,6 +174,7 @@ class Alert(Base):
 class DeviationAlert(Base):
     __tablename__ = "deviation_alerts"
     id = Column(Integer, primary_key=True, index=True)
+    user_uid = Column(String(128), nullable=True, index=True)
     user_name = Column(String(128))
     lat = Column(Float)
     lng = Column(Float)
@@ -173,14 +182,14 @@ class DeviationAlert(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
-# ---------- City planner: incident points for heatmap ----------
+# ---------- City planner ----------
 class IncidentPoint(Base):
     __tablename__ = "incident_points"
     id = Column(Integer, primary_key=True, index=True)
     lat = Column(Float)
     lng = Column(Float)
-    kind = Column(String(32))  # sos, deviation, congestion, ambulance_delay
-    zone_id = Column(String(16))  # e.g. "4-North"
+    kind = Column(String(32))
+    zone_id = Column(String(16))
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

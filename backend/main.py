@@ -1,6 +1,7 @@
 """
 UrbanShield 2.0 — FastAPI backend.
-WebSockets for live traffic + events; REST for SOS, ambulance Green-Wave, incidents, routing, and analytics.
+Separated Citizen & Operator RBAC, flowing vehicles, Green-Wave preemption,
+signal overrides, citizen hazard reports, congestion-scored routing, and live analytics.
 """
 import asyncio
 import json
@@ -8,7 +9,7 @@ import os
 import random
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException
@@ -17,6 +18,12 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from auth import (
+    verify_operator_credentials,
+    create_operator_token,
+    require_operator,
+    get_optional_operator,
+)
 from models import (
     init_db,
     get_db,
@@ -49,7 +56,13 @@ from whatsapp import send_whatsapp_to_trusted_contact, format_sos_message, forma
 
 
 # ---------- Pydantic schemas ----------
+class OperatorLoginPayload(BaseModel):
+    username: str
+    password: str
+
+
 class SOSPayload(BaseModel):
+    user_uid: Optional[str] = None
     lat: float
     lng: float
     user_name: str = "Citizen User"
@@ -73,10 +86,11 @@ class AmbulanceVerifyVote(BaseModel):
     user_id: str = "anonymous"
     lat: float
     lng: float
-    vote: str  # "yes" | "no"
+    vote: str
 
 
 class DeviationPayload(BaseModel):
+    user_uid: Optional[str] = None
     user_name: str = "Citizen User"
     lat: float
     lng: float
@@ -87,16 +101,27 @@ class DeviationPayload(BaseModel):
 
 class RoadIncidentPayload(BaseModel):
     segment_id: int
-    kind: str = "accident"  # accident | roadwork | waterlogging
-    severity: str = "high"  # medium | high
+    kind: str = "accident"
+    severity: str = "high"
     description: Optional[str] = None
 
 
+class CitizenHazardPayload(BaseModel):
+    segment_id: int
+    kind: str = "accident"
+    description: Optional[str] = None
+    reported_by: str = "Citizen"
+
+
+class SignalOverridePayload(BaseModel):
+    mode: str  # auto | force_green | force_red
+
+
 class ScenarioPayload(BaseModel):
-    scenario: str  # normal | peak_hour | monsoon
+    scenario: str
 
 
-# ---------- WebSocket broadcast ----------
+# ---------- WebSocket & Signal State ----------
 class ConnectionManager:
     def __init__(self):
         self.connections: List[WebSocket] = []
@@ -121,11 +146,11 @@ class ConnectionManager:
 
 
 manager = ConnectionManager()
+_signal_overrides: Dict[int, str] = {}
 _last_snapshot_saved_at: Optional[datetime] = None
 
 
 def _seed_initial_snapshots():
-    """Ensure analytics time-series has baseline history on first startup."""
     db = SessionLocal()
     try:
         if db.query(TrafficSnapshot).count() == 0:
@@ -134,7 +159,7 @@ def _seed_initial_snapshots():
                 t = now - timedelta(minutes=i * 5)
                 base_cong = 18.0 + (i % 4) * 6.5 + random.uniform(-2.0, 3.5)
                 db.add(TrafficSnapshot(
-                    active_vehicles=random.randint(135, 195),
+                    active_vehicles=random.randint(145, 195),
                     avg_congestion_pct=round(base_cong, 1),
                     avg_speed_kmh=round(max(16.0, 36.0 - base_cong * 0.35), 1),
                     top_segment=ROAD_SEGMENTS[i % len(ROAD_SEGMENTS)]["name"],
@@ -146,7 +171,6 @@ def _seed_initial_snapshots():
         db.close()
 
 
-# ---------- App ----------
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
@@ -171,7 +195,21 @@ app.add_middleware(
 )
 
 
-# ---------- Traffic snapshot (shared by WS, REST, and stats) ----------
+# ---------- Operator Auth ----------
+@app.post("/api/operator/login")
+def operator_login(body: OperatorLoginPayload):
+    if not verify_operator_credentials(body.username, body.password):
+        raise HTTPException(status_code=401, detail="Invalid operator credentials")
+    token = create_operator_token(body.username.strip())
+    return {"access_token": token, "username": body.username.strip(), "role": "operator"}
+
+
+@app.get("/api/operator/me")
+def operator_me(claims: dict = Depends(require_operator)):
+    return {"username": claims["sub"], "role": "operator"}
+
+
+# ---------- Traffic snapshot ----------
 def _get_active_context(db: Session):
     incidents = db.query(RoadIncident).filter(RoadIncident.active == True).all()  # noqa: E712
     inc_map = {
@@ -182,6 +220,8 @@ def _get_active_context(db: Session):
             "kind": r.kind,
             "severity": r.severity,
             "description": r.description,
+            "source": getattr(r, "source", "operator") or "operator",
+            "reported_by": getattr(r, "reported_by", None),
             "created_at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in incidents
@@ -208,11 +248,15 @@ def get_traffic_snapshot(db: Optional[Session] = None, record_history: bool = Fa
     session = db or SessionLocal()
     try:
         inc_map, gw_ids = _get_active_context(session)
-        vehicles = generate_vehicles(incident_segment_ids=set(inc_map.keys()))
+        vehicles = generate_vehicles(
+            incident_segment_ids=set(inc_map.keys()),
+            signal_overrides=_signal_overrides,
+        )
         segment_stats = compute_segment_stats(
             vehicles,
             active_incidents=inc_map,
             green_wave_segment_ids=gw_ids,
+            signal_overrides=_signal_overrides,
         )
         top5 = top_congested(segment_stats, 5)
         avg_cong = round(
@@ -264,7 +308,27 @@ def traffic(db: Session = Depends(get_db)):
     return get_traffic_snapshot(db=db, record_history=True)
 
 
-# ---------- Simulation scenarios ----------
+# ---------- Operator Signal Overrides & Scenario ----------
+@app.post("/api/signals/{segment_id}/override")
+async def override_signal(
+    segment_id: int,
+    body: SignalOverridePayload,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
+    if body.mode not in ("auto", "force_green", "force_red"):
+        raise HTTPException(400, "Invalid override mode")
+    if not any(s["id"] == segment_id for s in ROAD_SEGMENTS):
+        raise HTTPException(404, "Road segment not found")
+    if body.mode == "auto":
+        _signal_overrides.pop(segment_id, None)
+    else:
+        _signal_overrides[segment_id] = body.mode
+    snap = get_traffic_snapshot(db=db)
+    await broadcast_event("traffic", snap)
+    return {"segment_id": segment_id, "mode": body.mode, "snapshot": snap}
+
+
 @app.get("/api/scenario")
 def read_scenario():
     return {
@@ -274,7 +338,11 @@ def read_scenario():
 
 
 @app.post("/api/scenario")
-async def update_scenario(body: ScenarioPayload, db: Session = Depends(get_db)):
+async def update_scenario(
+    body: ScenarioPayload,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
     try:
         active = set_scenario(body.scenario)
     except ValueError as exc:
@@ -284,7 +352,7 @@ async def update_scenario(body: ScenarioPayload, db: Session = Depends(get_db)):
     return {"scenario": active, "snapshot": snap}
 
 
-# ---------- Live road incidents / bottlenecks ----------
+# ---------- Road Incidents & Citizen Hazard Reports ----------
 @app.get("/api/incidents/road")
 def list_road_incidents(db: Session = Depends(get_db)):
     rows = db.query(RoadIncident).filter(RoadIncident.active == True).order_by(RoadIncident.created_at.desc()).all()  # noqa: E712
@@ -296,14 +364,78 @@ def list_road_incidents(db: Session = Depends(get_db)):
             "kind": r.kind,
             "severity": r.severity,
             "description": r.description,
+            "source": r.source,
+            "reported_by": r.reported_by,
             "created_at": r.created_at.isoformat() if r.created_at else None,
         }
         for r in rows
     ]
 
 
+@app.post("/api/hazards/report")
+async def citizen_report_hazard(body: CitizenHazardPayload, db: Session = Depends(get_db)):
+    """Citizen reports a road hazard; queued as pending for Operator verification."""
+    seg = next((s for s in ROAD_SEGMENTS if s["id"] == body.segment_id), None)
+    if not seg:
+        raise HTTPException(404, "Road segment not found")
+    inc = RoadIncident(
+        segment_id=seg["id"],
+        segment_name=seg["name"],
+        kind=body.kind,
+        severity="high",
+        description=body.description or f"Citizen-reported {body.kind} on {seg['name']}",
+        source="citizen",
+        reported_by=body.reported_by,
+        status="pending",
+        active=False,
+    )
+    db.add(inc)
+    db.commit()
+    db.refresh(inc)
+    payload = {
+        "id": inc.id,
+        "segment_id": inc.segment_id,
+        "segment_name": inc.segment_name,
+        "kind": inc.kind,
+        "description": inc.description,
+        "reported_by": inc.reported_by,
+        "status": inc.status,
+        "created_at": inc.created_at.isoformat() if inc.created_at else None,
+    }
+    await broadcast_event("hazard_reported", payload)
+    return payload
+
+
+@app.post("/api/incidents/road/{incident_id}/approve")
+async def operator_approve_hazard(
+    incident_id: int,
+    approve: bool = True,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
+    inc = db.query(RoadIncident).filter(RoadIncident.id == incident_id).first()
+    if not inc:
+        raise HTTPException(404, "Hazard report not found")
+    if approve:
+        inc.status = "active"
+        inc.active = True
+    else:
+        inc.status = "resolved"
+        inc.active = False
+        inc.resolved_at = datetime.utcnow()
+    db.commit()
+    snap = get_traffic_snapshot(db=db, record_history=True)
+    await broadcast_event("traffic", snap)
+    await broadcast_event("hazard_updated", {"id": inc.id, "status": inc.status, "active": inc.active})
+    return {"id": inc.id, "status": inc.status, "active": inc.active}
+
+
 @app.post("/api/incidents/road")
-async def create_road_incident(body: RoadIncidentPayload, db: Session = Depends(get_db)):
+async def create_road_incident(
+    body: RoadIncidentPayload,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
     seg = next((s for s in ROAD_SEGMENTS if s["id"] == body.segment_id), None)
     if not seg:
         raise HTTPException(404, "Road segment not found")
@@ -326,6 +458,8 @@ async def create_road_incident(body: RoadIncidentPayload, db: Session = Depends(
             kind=body.kind,
             severity=body.severity,
             description=body.description or f"{body.kind.title()} causing lane blockage on {seg['name']}",
+            source="operator",
+            status="active",
             active=True,
         )
         db.add(inc)
@@ -345,7 +479,11 @@ async def create_road_incident(body: RoadIncidentPayload, db: Session = Depends(
 
 
 @app.delete("/api/incidents/road/{segment_id}")
-async def clear_road_incident(segment_id: int, db: Session = Depends(get_db)):
+async def clear_road_incident(
+    segment_id: int,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
     rows = db.query(RoadIncident).filter(
         RoadIncident.segment_id == segment_id,
         RoadIncident.active == True,  # noqa: E712
@@ -355,6 +493,7 @@ async def clear_road_incident(segment_id: int, db: Session = Depends(get_db)):
     now = datetime.utcnow()
     for r in rows:
         r.active = False
+        r.status = "resolved"
         r.resolved_at = now
     db.commit()
     snap = get_traffic_snapshot(db=db, record_history=True)
@@ -362,7 +501,7 @@ async def clear_road_incident(segment_id: int, db: Session = Depends(get_db)):
     return {"ok": True, "segment_id": segment_id}
 
 
-# ---------- WebSocket: live traffic + broadcast events ----------
+# ---------- WebSocket ----------
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
     await manager.connect(ws)
@@ -384,7 +523,11 @@ async def broadcast_event(event_type: str, payload: dict):
 
 # ---------- Ambulance dispatch & Green-Wave preemption ----------
 @app.post("/api/ambulance/dispatch")
-async def ambulance_dispatch(body: AmbulanceDispatch, db: Session = Depends(get_db)):
+async def ambulance_dispatch(
+    body: AmbulanceDispatch,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
     rand_origin, rand_dest = pick_ambulance_origin_destination()
     origin = (
         {"lat": body.origin_lat, "lng": body.origin_lng, "name": "Selected Origin"}
@@ -438,14 +581,16 @@ async def ambulance_dispatch(body: AmbulanceDispatch, db: Session = Depends(get_
         "verification_status": log.verification_status,
     }
     await broadcast_event("ambulance_dispatch", payload)
-    # Also push updated traffic snapshot so signals switch to Green Wave immediately
     await broadcast_event("traffic", get_traffic_snapshot(db=db))
     return payload
 
 
 @app.post("/api/ambulance/{log_id}/resolve")
-async def ambulance_resolve(log_id: int, db: Session = Depends(get_db)):
-    """Mark an active ambulance dispatch as resolved and release Green-Wave preemption."""
+async def ambulance_resolve(
+    log_id: int,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
     log = db.query(EmergencyLog).filter(EmergencyLog.id == log_id, EmergencyLog.kind == "ambulance").first()
     if not log:
         raise HTTPException(404, "Ambulance dispatch not found")
@@ -457,9 +602,15 @@ async def ambulance_resolve(log_id: int, db: Session = Depends(get_db)):
     return {"log_id": log.id, "status": "resolved"}
 
 
+@app.post("/api/ambulance/{log_id}/cctv-verify")
 @app.post("/api/ambulance/{log_id}/vision-verify")
-async def ambulance_vision_verify(log_id: int, authentic: bool = True, db: Session = Depends(get_db)):
-    """Operator/Vision AI audit resolution for disputed ambulance dispatches."""
+async def ambulance_cctv_verify(
+    log_id: int,
+    authentic: bool = True,
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
+    """Control Room CCTV / Operator verification for disputed ambulance dispatches."""
     log = db.query(EmergencyLog).filter(EmergencyLog.id == log_id, EmergencyLog.kind == "ambulance").first()
     if not log:
         raise HTTPException(404, "Ambulance dispatch not found")
@@ -479,13 +630,14 @@ async def ambulance_vision_verify(log_id: int, authentic: bool = True, db: Sessi
         "status": log.status,
     }
     await broadcast_event("ambulance_verification_update", payload)
+    if not authentic:
+        await broadcast_event("ambulance_resolved", {"log_id": log.id, "status": "resolved"})
+        await broadcast_event("traffic", get_traffic_snapshot(db=db))
     return payload
 
 
-# ---------- Ambulance verification: crowdsourced yes/no votes ----------
 @app.post("/api/ambulance/verify-vote")
 async def ambulance_verify_vote(body: AmbulanceVerifyVote, db: Session = Depends(get_db)):
-    """Users nearby ambulance vote yes/no: 'Is this really an ambulance?'"""
     log = db.query(EmergencyLog).filter(EmergencyLog.id == body.ambulance_log_id).first()
     if not log or log.kind != "ambulance":
         raise HTTPException(404, "Ambulance dispatch not found")
@@ -534,7 +686,6 @@ async def ambulance_verify_vote(body: AmbulanceVerifyVote, db: Session = Depends
 
 @app.get("/api/ambulance/active")
 def ambulance_active(db: Session = Depends(get_db)):
-    """Latest active ambulance for proximity alerts & Green-Wave display."""
     log = db.query(EmergencyLog).filter(
         EmergencyLog.kind == "ambulance",
         EmergencyLog.status == "active",
@@ -580,10 +731,11 @@ def ambulance_verification_status(log_id: int, db: Session = Depends(get_db)):
     }
 
 
-# ---------- SOS ----------
+# ---------- SOS (Citizen Trigger -> Operator Command Queue -> Citizen Status Sync) ----------
 @app.post("/api/sos/trigger")
 async def sos_trigger(body: SOSPayload, db: Session = Depends(get_db)):
     event = SOSEvent(
+        user_uid=body.user_uid,
         lat=body.lat,
         lng=body.lng,
         user_name=body.user_name,
@@ -594,53 +746,62 @@ async def sos_trigger(body: SOSPayload, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(event)
 
-    alerts_sent = ["whatsapp", "sms"]
+    alerts_sent = ["control_room"]
     if body.include_112:
         db.add(Alert(
             channel="112",
-            title="112 Alert Sent",
+            title="112 Dispatch Logged",
             body=f"SOS from {body.user_name} at ({body.lat}, {body.lng}). Blood: {body.blood_type}",
             delivered=True,
         ))
         alerts_sent.append("112")
 
+    wa_sent = False
+    wa_reason = "no_phone"
+    if body.contact_phone:
+        msg = format_sos_message(body.user_name, body.lat, body.lng, address="", blood_type=body.blood_type)
+        wa_sent = await send_whatsapp_to_trusted_contact(body.contact_phone, msg)
+        wa_reason = "twilio_sent" if wa_sent else "twilio_unconfigured_or_failed"
+
     db.add(Alert(
         channel="whatsapp",
-        title="WhatsApp Alert",
-        body=json.dumps({
-            "user": body.user_name,
-            "lat": body.lat,
-            "lng": body.lng,
-            "blood_type": body.blood_type,
-        }),
-        delivered=True,
-    ))
-    db.add(Alert(
-        channel="sms",
-        title="SMS Fallback",
-        body=f"SOS from {body.user_name} at ({body.lat}, {body.lng})",
-        delivered=True,
+        title="WhatsApp Trusted Contact",
+        body=json.dumps({"user": body.user_name, "lat": body.lat, "lng": body.lng, "sent": wa_sent}),
+        delivered=wa_sent,
     ))
     db.commit()
 
-    if body.contact_phone:
-        msg = format_sos_message(body.user_name, body.lat, body.lng, address="", blood_type=body.blood_type)
-        await send_whatsapp_to_trusted_contact(body.contact_phone, msg)
-
     payload = {
         "sos_id": event.id,
+        "user_uid": event.user_uid,
         "lat": body.lat,
         "lng": body.lng,
         "user_name": body.user_name,
+        "blood_type": body.blood_type,
         "status": "active",
+        "created_at": event.created_at.isoformat() if event.created_at else None,
     }
     await broadcast_event("sos_trigger", payload)
-    return {"sos_id": event.id, "status": "sent", "alerts": alerts_sent}
+    return {
+        "sos_id": event.id,
+        "status": "active",
+        "alerts": alerts_sent,
+        "delivery": {
+            "control_room": True,
+            "emergency_112_logged": body.include_112,
+            "whatsapp_sent": wa_sent,
+            "whatsapp_mode": wa_reason,
+        },
+    }
 
 
 @app.post("/api/sos/{sos_id}/resolve")
-async def sos_resolve(sos_id: int, status: str = "resolved", db: Session = Depends(get_db)):
-    """Operator updates SOS status (responding | resolved)."""
+async def sos_resolve(
+    sos_id: int,
+    status: str = "resolved",
+    db: Session = Depends(get_db),
+    _: dict = Depends(require_operator),
+):
     if status not in ("active", "responding", "resolved"):
         raise HTTPException(400, "Invalid SOS status")
     ev = db.query(SOSEvent).filter(SOSEvent.id == sos_id).first()
@@ -650,16 +811,28 @@ async def sos_resolve(sos_id: int, status: str = "resolved", db: Session = Depen
     if status == "resolved":
         ev.resolved_at = datetime.utcnow()
     db.commit()
-    await broadcast_event("sos_update", {"sos_id": ev.id, "status": ev.status})
+    await broadcast_event("sos_update", {"sos_id": ev.id, "user_uid": ev.user_uid, "status": ev.status})
     return {"id": ev.id, "status": ev.status}
 
 
 @app.get("/api/sos/history")
-def sos_history(db: Session = Depends(get_db)):
-    events = db.query(SOSEvent).order_by(SOSEvent.created_at.desc()).limit(100).all()
+def sos_history(
+    user_uid: Optional[str] = None,
+    db: Session = Depends(get_db),
+    operator: Optional[dict] = Depends(get_optional_operator),
+):
+    q = db.query(SOSEvent)
+    if operator:
+        pass  # Operators see full citywide SOS history
+    elif user_uid:
+        q = q.filter(SOSEvent.user_uid == user_uid)
+    else:
+        return []
+    events = q.order_by(SOSEvent.created_at.desc()).limit(100).all()
     return [
         {
             "id": e.id,
+            "user_uid": e.user_uid,
             "lat": e.lat,
             "lng": e.lng,
             "user_name": e.user_name,
@@ -672,7 +845,53 @@ def sos_history(db: Session = Depends(get_db)):
     ]
 
 
-# ---------- Reverse geocode (Nominatim) ----------
+@app.get("/api/operator/command-feed")
+def operator_command_feed(db: Session = Depends(get_db), _: dict = Depends(require_operator)):
+    """Unified live queue for Operator Control Center: SOS + Deviations + Citizen Hazard Reports."""
+    sos = db.query(SOSEvent).order_by(SOSEvent.created_at.desc()).limit(40).all()
+    devs = db.query(DeviationAlert).order_by(DeviationAlert.created_at.desc()).limit(30).all()
+    hazards = db.query(RoadIncident).filter(RoadIncident.source == "citizen", RoadIncident.status == "pending").order_by(RoadIncident.created_at.desc()).all()
+    return {
+        "sos_events": [
+            {
+                "id": e.id,
+                "user_uid": e.user_uid,
+                "user_name": e.user_name,
+                "blood_type": e.blood_type,
+                "lat": e.lat,
+                "lng": e.lng,
+                "status": e.status,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in sos
+        ],
+        "deviations": [
+            {
+                "id": d.id,
+                "user_name": d.user_name,
+                "lat": d.lat,
+                "lng": d.lng,
+                "expected_route": d.expected_route,
+                "created_at": d.created_at.isoformat() if d.created_at else None,
+            }
+            for d in devs
+        ],
+        "pending_hazards": [
+            {
+                "id": h.id,
+                "segment_id": h.segment_id,
+                "segment_name": h.segment_name,
+                "kind": h.kind,
+                "description": h.description,
+                "reported_by": h.reported_by,
+                "created_at": h.created_at.isoformat() if h.created_at else None,
+            }
+            for h in hazards
+        ],
+    }
+
+
+# ---------- Reverse geocode ----------
 @app.get("/api/geocode/reverse")
 async def reverse_geocode(lat: float, lng: float):
     try:
@@ -688,7 +907,7 @@ async def reverse_geocode(lat: float, lng: float):
         return {"address": f"{lat:.4f}, {lng:.4f}"}
 
 
-# ---------- Safe travel: route + congestion-aware comparison + deviation ----------
+# ---------- Safe travel ----------
 @app.post("/api/safe-travel/route")
 async def safe_travel_route(
     origin_lat: float,
@@ -697,23 +916,40 @@ async def safe_travel_route(
     dest_lng: float,
     db: Session = Depends(get_db),
 ):
-    route = await get_route_osrm(origin_lat, origin_lng, dest_lat, dest_lng, alternatives=True)
-    inc_map, _ = _get_active_context(db)
-    near_ids = match_corridors_near_route(route.get("coordinates", []), ROAD_SEGMENTS)
-    incident_warnings = [inc_map[sid] for sid in near_ids if sid in inc_map]
-    route["incident_warnings"] = incident_warnings
-    return route
+    snap = get_traffic_snapshot(db=db)
+    return await get_route_osrm(
+        origin_lat,
+        origin_lng,
+        dest_lat,
+        dest_lng,
+        alternatives=True,
+        segment_stats=snap["segment_stats"],
+    )
 
 
 @app.post("/api/safe-travel/deviation")
 async def report_deviation(body: DeviationPayload, db: Session = Depends(get_db)):
-    a = DeviationAlert(user_name=body.user_name, lat=body.lat, lng=body.lng, expected_route=body.expected_route)
+    a = DeviationAlert(
+        user_uid=body.user_uid,
+        user_name=body.user_name,
+        lat=body.lat,
+        lng=body.lng,
+        expected_route=body.expected_route,
+    )
     db.add(a)
     db.commit()
+    db.refresh(a)
     if body.contact_phone:
         msg = format_deviation_message(body.user_name, body.lat, body.lng, body.expected_route)
         await send_whatsapp_to_trusted_contact(body.contact_phone, msg)
-    payload = {"user_name": body.user_name, "lat": body.lat, "lng": body.lng, "expected_route": body.expected_route}
+    payload = {
+        "id": a.id,
+        "user_name": body.user_name,
+        "lat": body.lat,
+        "lng": body.lng,
+        "expected_route": body.expected_route,
+        "created_at": a.created_at.isoformat() if a.created_at else None,
+    }
     await broadcast_event("deviation_alert", payload)
     return {"ok": True}
 
@@ -756,7 +992,6 @@ def emergency_log(db: Session = Depends(get_db), limit: int = 50):
 
 # ---------- Real Traffic Analytics & Spatial Gap Analysis ----------
 def _compute_real_zones_and_recommendations(db: Session, snap: dict, days: int = 7):
-    """Build zone gap scores and actionable recommendations from live corridor stats + DB incidents."""
     since = datetime.utcnow() - timedelta(days=days)
     sos_rows = db.query(SOSEvent).filter(SOSEvent.created_at >= since).all()
     dev_rows = db.query(DeviationAlert).filter(DeviationAlert.created_at >= since).all()
@@ -775,12 +1010,11 @@ def _compute_real_zones_and_recommendations(db: Session, snap: dict, days: int =
 
         cong = seg_stat["congestion_index"]
         density = round(cong + nearby_sos * 0.15 + nearby_dev * 0.1 + (0.35 if has_road_inc else 0.0), 3)
-        # Higher capacity & speed = better baseline infrastructure score (1.0 - 3.0)
         infra = round(min(3.0, max(1.0, seg_stat["capacity"] / 25.0)), 2)
         gap = round(density / infra, 3)
 
         if has_road_inc:
-            rec = f"{seg_stat['name']}: Active traffic incident causing bottleneck. Dispatch clearance crew & activate alternate corridor signal timing."
+            rec = f"{seg_stat['name']}: Active traffic incident causing bottleneck. Dispatch clearance crew & adjust signal timing."
         elif cong >= 0.5:
             rec = f"{seg_stat['name']}: High congestion ({round(cong * 100)}%, avg {seg_stat['avg_speed_kmh']} km/h). Increase green phase to {seg_stat['recommended_green_seconds']}s."
         elif nearby_sos > 0 or nearby_dev > 0:
@@ -833,7 +1067,6 @@ def analytics_overview(days: int = 7, db: Session = Depends(get_db)):
     etas = [a.eta_minutes for a in amb_rows if a.eta_minutes is not None]
     avg_eta = round(sum(etas) / len(etas), 1) if etas else 0.0
 
-    # Aggregate vehicle mix across all segments
     mix = {"bike": 0, "car": 0, "auto": 0, "truck": 0, "bus": 0, "ambulance": 0}
     for seg in snap["segment_stats"]:
         for k, v in seg.get("vehicle_mix", {}).items():
@@ -877,7 +1110,6 @@ def planner_incidents(db: Session = Depends(get_db), days: int = 7):
         if seg:
             result.append([(seg["lat_start"] + seg["lat_end"]) / 2, (seg["lng_start"] + seg["lng_end"]) / 2, 0.95])
 
-    # Include congested corridor midpoints from current live snapshot
     snap = get_traffic_snapshot(db=db)
     for seg in snap["segment_stats"]:
         if seg["congestion_index"] >= 0.25:
@@ -924,49 +1156,17 @@ def planner_budget(available_lakhs: float = 20):
     return {"available_lakhs": available_lakhs, "interventions": interventions, "allocation": allocation}
 
 
-# ---------- Hospitals ----------
 @app.get("/api/hospitals")
 def hospitals():
     return get_hospitals()
 
 
-# ---------- Legacy Demo Endpoint (kept for backward compatibility) ----------
-@app.post("/api/demo/run")
-async def demo_run(db: Session = Depends(get_db)):
-    origin, dest = pick_ambulance_origin_destination()
-    route = await get_route_osrm(origin["lat"], origin["lng"], dest["lat"], dest["lng"])
-    eta_min = route["duration_seconds"] / 60
-    log = EmergencyLog(
-        kind="ambulance",
-        origin_lat=origin["lat"],
-        origin_lng=origin["lng"],
-        destination_lat=dest["lat"],
-        destination_lng=dest["lng"],
-        route_geojson=json.dumps({"coordinates": route["coordinates"]}),
-        road_names=", ".join(route.get("road_names", ["Route"])),
-        eta_minutes=round(eta_min, 1),
-        status="active",
-    )
-    db.add(log)
-    db.commit()
-    await broadcast_event("ambulance_dispatch", {
-        "ambulance_id": f"amb_{log.id}",
-        "origin": origin,
-        "destination": dest,
-        "route": route,
-        "eta_minutes": round(eta_min, 1),
-        "road_names": route.get("road_names", []),
-        "log_id": log.id,
-        "status": "active",
-    })
-    return {"ok": True, "ambulance_log_id": log.id}
-
-
 @app.get("/api/stats")
 def live_stats(db: Session = Depends(get_db)):
-    """Active vehicles count, SOS today, avg congestion, ambulance dispatches, incidents, green wave."""
     today = datetime.utcnow().date()
     sos_today = db.query(SOSEvent).filter(func.date(SOSEvent.created_at) == today).count()
+    sos_active = db.query(SOSEvent).filter(SOSEvent.status != "resolved").count()
+    pending_hazards = db.query(RoadIncident).filter(RoadIncident.source == "citizen", RoadIncident.status == "pending").count()
     ambulance_active_count = db.query(EmergencyLog).filter(
         EmergencyLog.kind == "ambulance",
         EmergencyLog.status == "active",
@@ -976,6 +1176,8 @@ def live_stats(db: Session = Depends(get_db)):
     return {
         "active_vehicles": len(snap["vehicles"]),
         "sos_alerts_today": sos_today,
+        "sos_active_count": sos_active,
+        "pending_hazards": pending_hazards,
         "avg_congestion_pct": snap["avg_congestion_pct"],
         "avg_speed_kmh": snap["avg_speed_kmh"],
         "ambulance_dispatches": ambulance_total,

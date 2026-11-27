@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import { Routes, Route, NavLink } from 'react-router-dom'
+import { Routes, Route, NavLink, Navigate } from 'react-router-dom'
 import {
   Activity,
   Ambulance,
   ShieldAlert,
   Navigation,
   BarChart3,
+  Siren,
   Sun,
   Moon,
   LogOut,
@@ -18,142 +18,76 @@ import EmergencyCorridor from './components/EmergencyCorridor'
 import SilentSOS from './components/SilentSOS'
 import SafeTravel from './components/SafeTravel'
 import CityPlanner from './components/CityPlanner'
-import { useLiveStats, setTrafficScenario } from './hooks/useApi'
+import OperatorSOSQueue from './components/OperatorSOSQueue'
+import { useLiveStats } from './hooks/useApi'
 import { useAuth } from './auth/AuthProvider'
 import { useTheme } from './hooks/useTheme'
 import Login from './pages/Login'
+import OperatorLogin from './pages/OperatorLogin'
 
-const NAV = [
-  { path: '/', label: 'Traffic Intelligence', Icon: Activity },
-  { path: '/emergency', label: 'Emergency Corridor', Icon: Ambulance },
-  { path: '/sos', label: 'Silent SOS', Icon: ShieldAlert },
+const CITIZEN_NAV = [
+  { path: '/', label: 'Live Traffic', Icon: Activity },
   { path: '/safe-travel', label: 'Safe Travel', Icon: Navigation },
-  { path: '/planner', label: 'Traffic Analytics', Icon: BarChart3 },
+  { path: '/sos', label: 'Silent SOS', Icon: ShieldAlert },
 ]
 
-export default function App() {
-  const stats = useLiveStats()
-  const [role, setRole] = useState('operator') // 'operator' | 'citizen'
-  const [scenario, setScenario] = useState('normal')
-  const { user, profile, loading, signOut } = useAuth()
-  const { theme, setTheme } = useTheme()
+const OPERATOR_NAV = [
+  { path: '/operator', label: 'Traffic Command', Icon: Activity, end: true },
+  { path: '/operator/emergency', label: 'Emergency Corridor', Icon: Ambulance },
+  { path: '/operator/sos-queue', label: 'SOS & Safety Queue', Icon: Siren },
+  { path: '/operator/analytics', label: 'Traffic Analytics', Icon: BarChart3 },
+]
 
-  const handleScenarioChange = async (next) => {
-    setScenario(next)
-    try {
-      await setTrafficScenario(next)
-    } catch (_) {}
-  }
-
-  if (loading) {
-    return (
-      <div className="h-screen w-screen flex items-center justify-center bg-slate-50 dark:bg-cyber-bg text-slate-900 dark:text-content">
-        <div className="text-sm font-mono opacity-80 text-cyan-600 dark:text-accent animate-pulse">Loading UrbanShield…</div>
-      </div>
-    )
-  }
-
-  const isProfileComplete = Boolean(
-    profile?.displayName?.trim() &&
-    profile?.city?.trim() &&
-    profile?.dob?.trim() &&
-    profile?.phone?.trim()
-  )
-
-  if (!user || !isProfileComplete) return <Login />
-
-  const activeScenario = stats.scenario || scenario
+function PortalShell({ mode, navItems, stats, theme, setTheme, accountLabel, onSignOut, children }) {
+  const isOp = mode === 'operator'
+  const activeSosCount = stats.sos_active_count ?? 0
 
   return (
     <div className="flex flex-col h-screen bg-slate-50 dark:bg-cyber-bg text-slate-900 dark:text-content overflow-hidden">
-      {/* Top Command Header */}
-      <header className="flex items-center min-h-14 px-4 py-2 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card shrink-0 gap-3 flex-wrap dark:shadow-[0_0_20px_rgba(0,240,255,0.08)]">
+      {/* Cyberpunk Command Header */}
+      <header className="flex items-center h-14 px-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card shrink-0 gap-4 dark:shadow-[0_0_20px_rgba(0,240,255,0.08)]">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-cyan-500 to-violet-600 flex items-center justify-center text-white font-bold text-sm shadow-md">
-            <Shield className="w-5 h-5" />
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-cyber-purple flex items-center justify-center text-white shadow-[0_0_15px_rgba(0,240,255,0.35)]">
+            <Shield className="w-4 h-4" />
           </div>
-          <div>
-            <span className="font-mono font-bold text-slate-900 dark:text-accent block leading-tight">UrbanShield</span>
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-content/50">Smart Traffic &amp; Safety</span>
-          </div>
+          <span className="font-mono font-bold text-slate-900 dark:text-accent tracking-tight">
+            UrbanShield{isOp ? ' // OPS' : ''}
+          </span>
         </div>
 
-        {/* Live Telemetry Pills */}
-        <div className="hidden xl:flex items-center gap-4 text-xs ml-2 text-slate-600 dark:text-content/80">
-          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
-            Vehicles: <strong className="font-mono text-slate-900 dark:text-white">{stats.active_vehicles ?? '—'}</strong>
-          </span>
-          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
-            Congestion: <strong className="font-mono text-slate-900 dark:text-white">{stats.avg_congestion_pct ?? '—'}%</strong>
-          </span>
-          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
-            Avg Speed: <strong className="font-mono text-slate-900 dark:text-white">{stats.avg_speed_kmh ?? '—'} km/h</strong>
-          </span>
-          <span className="px-2.5 py-1 rounded-md bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
-            SOS Today: <strong className="font-mono text-rose-600 dark:text-rose-400">{stats.sos_alerts_today ?? '0'}</strong>
-          </span>
+        <div className="hidden md:flex items-center gap-5 text-xs font-mono text-slate-600 dark:text-content/75 ml-2">
+          <span>Vehicles: <strong className="text-slate-900 dark:text-white">{stats.active_vehicles ?? '—'}</strong></span>
+          <span>Congestion: <strong className="text-slate-900 dark:text-white">{stats.avg_congestion_pct ?? '—'}%</strong></span>
+          <span>Speed: <strong className="text-slate-900 dark:text-white">{stats.avg_speed_kmh ?? '—'} km/h</strong></span>
           {stats.green_wave_active && (
-            <span className="px-2.5 py-1 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 font-mono flex items-center gap-1.5 animate-pulse">
-              <Radio className="w-3.5 h-3.5" /> GREEN WAVE ACTIVE
+            <span className="text-success flex items-center gap-1 animate-pulse">
+              <Radio className="w-3.5 h-3.5" /> GREEN WAVE
             </span>
+          )}
+          {isOp && activeSosCount > 0 && (
+            <NavLink to="/operator/sos-queue" className="text-danger flex items-center gap-1 animate-pulse font-semibold">
+              <Siren className="w-3.5 h-3.5" /> {activeSosCount} ACTIVE SOS
+            </NavLink>
           )}
           {(stats.active_incidents ?? 0) > 0 && (
-            <span className="px-2.5 py-1 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 font-mono flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5" /> {stats.active_incidents} Incident{stats.active_incidents > 1 ? 's' : ''}
+            <span className="text-warn flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5" /> {stats.active_incidents} INCIDENT
             </span>
           )}
         </div>
 
-        {/* Right Controls */}
-        <div className="ml-auto flex items-center gap-2 flex-wrap">
-          {/* Role Switcher */}
-          <div className="flex items-center rounded-lg p-0.5 bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border text-xs">
-            <button
-              onClick={() => setRole('operator')}
-              className={`px-2.5 py-1.5 rounded-md font-medium transition ${
-                role === 'operator'
-                  ? 'bg-cyan-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-content/70 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Control Center
-            </button>
-            <button
-              onClick={() => setRole('citizen')}
-              className={`px-2.5 py-1.5 rounded-md font-medium transition ${
-                role === 'citizen'
-                  ? 'bg-cyan-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-content/70 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              Citizen View
-            </button>
-          </div>
-
-          {/* Traffic Scenario Selector */}
-          <select
-            aria-label="Traffic scenario"
-            value={activeScenario}
-            onChange={(e) => handleScenarioChange(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border text-slate-800 dark:text-content cursor-pointer"
-          >
-            <option value="normal">Scenario: Normal</option>
-            <option value="peak_hour">Scenario: Peak Hour</option>
-            <option value="monsoon">Scenario: Monsoon</option>
-          </select>
-
+        <div className="ml-auto flex items-center gap-2">
           <button
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-cyber-border/50 hover:bg-slate-200 dark:hover:bg-cyber-border text-slate-700 dark:text-accent border border-slate-200 dark:border-cyber-border/50 flex items-center gap-1.5"
+            className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-100 dark:bg-cyber-border/50 hover:bg-slate-200 dark:hover:bg-cyber-border text-slate-700 dark:text-accent border border-slate-200 dark:border-cyber-border/50 flex items-center gap-1.5"
           >
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>
-
           <button
-            onClick={signOut}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-cyber-border/50 hover:bg-slate-200 dark:hover:bg-cyber-border text-slate-700 dark:text-content border border-slate-200 dark:border-cyber-border/50 flex items-center gap-1.5"
-            title={user?.email || 'Sign out'}
+            onClick={onSignOut}
+            className="px-2.5 py-1.5 rounded-lg text-xs font-mono bg-slate-100 dark:bg-cyber-border/50 hover:bg-slate-200 dark:hover:bg-cyber-border text-slate-700 dark:text-content border border-slate-200 dark:border-cyber-border/50 flex items-center gap-1.5"
+            title={accountLabel}
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sign out</span>
@@ -162,44 +96,122 @@ export default function App() {
       </header>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar */}
         <aside className="w-16 sm:w-56 bg-white dark:bg-cyber-card border-r border-slate-200 dark:border-cyber-border shrink-0 flex flex-col py-3">
-          {NAV.map(({ path, label, Icon }) => (
+          {navItems.map(({ path, label, Icon, end }) => (
             <NavLink
               key={path}
               to={path}
+              end={end}
               className={({ isActive }) =>
                 `flex items-center gap-3 px-4 py-3 text-sm font-medium transition-all border-l-2 ${
                   isActive
-                    ? 'bg-cyan-500/10 text-cyan-700 dark:text-accent border-cyan-600 dark:border-accent'
+                    ? 'bg-accent/10 text-cyan-700 dark:text-accent border-cyan-600 dark:border-accent dark:shadow-[inset_0_0_20px_rgba(0,240,255,0.08)]'
                     : 'border-transparent text-slate-600 dark:text-content/80 hover:bg-slate-100 dark:hover:bg-cyber-border/30 hover:text-slate-900 dark:hover:text-content'
                 }`
               }
             >
               <Icon className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">{label}</span>
+              {isOp && path === '/operator/sos-queue' && activeSosCount > 0 && (
+                <span className="ml-auto hidden sm:inline-block px-1.5 py-0.5 rounded bg-danger/20 text-danger font-mono text-[10px] font-bold">
+                  {activeSosCount}
+                </span>
+              )}
             </NavLink>
           ))}
 
           <div className="mt-auto px-4 pt-3 border-t border-slate-200 dark:border-cyber-border hidden sm:block">
-            <div className="text-xs font-medium text-slate-800 dark:text-content truncate">{profile?.displayName || user?.email}</div>
-            <div className="text-[11px] text-slate-500 dark:text-content/50 font-mono">
-              {role === 'operator' ? 'Operator Mode' : 'Citizen Mode'}
+            <div className="text-xs font-medium truncate">{accountLabel}</div>
+            <div className="text-[10px] font-mono uppercase tracking-wider text-slate-500 dark:text-accent/70">
+              {isOp ? 'Control Room Auth' : 'Citizen Account'}
             </div>
           </div>
         </aside>
 
-        {/* Main Content */}
-        <main className="flex-1 overflow-auto bg-slate-50 dark:bg-cyber-bg">
-          <Routes>
-            <Route path="/" element={<TrafficMap role={role} />} />
-            <Route path="/emergency" element={<EmergencyCorridor role={role} />} />
-            <Route path="/sos" element={<SilentSOS role={role} />} />
-            <Route path="/safe-travel" element={<SafeTravel role={role} />} />
-            <Route path="/planner" element={<CityPlanner role={role} />} />
-          </Routes>
-        </main>
+        <main className="flex-1 overflow-auto bg-slate-50 dark:bg-cyber-bg">{children}</main>
       </div>
     </div>
+  )
+}
+
+function OperatorApp({ stats, theme, setTheme }) {
+  const { operator, operatorLoading, operatorLogout } = useAuth()
+  if (operatorLoading) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-slate-50 dark:bg-cyber-bg font-mono text-sm text-accent animate-pulse">
+        Verifying Operator Session…
+      </div>
+    )
+  }
+  if (!operator) return <Navigate to="/operator/login" replace />
+
+  return (
+    <PortalShell
+      mode="operator"
+      navItems={OPERATOR_NAV}
+      stats={stats}
+      theme={theme}
+      setTheme={setTheme}
+      accountLabel={`OPS: ${operator.username}`}
+      onSignOut={operatorLogout}
+    >
+      <Routes>
+        <Route path="/" element={<TrafficMap mode="operator" />} />
+        <Route path="/emergency" element={<EmergencyCorridor mode="operator" />} />
+        <Route path="/sos-queue" element={<OperatorSOSQueue />} />
+        <Route path="/analytics" element={<CityPlanner />} />
+        <Route path="*" element={<Navigate to="/operator" replace />} />
+      </Routes>
+    </PortalShell>
+  )
+}
+
+function CitizenApp({ stats, theme, setTheme }) {
+  const { user, profile, loading, signOut } = useAuth()
+  if (loading) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-slate-50 dark:bg-cyber-bg font-mono text-sm text-accent animate-pulse">
+        Loading UrbanShield…
+      </div>
+    )
+  }
+  const isProfileComplete = Boolean(
+    profile?.displayName?.trim() &&
+    profile?.city?.trim() &&
+    profile?.dob?.trim() &&
+    profile?.phone?.trim()
+  )
+  if (!user || !isProfileComplete) return <Login />
+
+  return (
+    <PortalShell
+      mode="citizen"
+      navItems={CITIZEN_NAV}
+      stats={stats}
+      theme={theme}
+      setTheme={setTheme}
+      accountLabel={profile?.displayName || user?.email}
+      onSignOut={signOut}
+    >
+      <Routes>
+        <Route path="/" element={<TrafficMap mode="citizen" />} />
+        <Route path="/safe-travel" element={<SafeTravel />} />
+        <Route path="/sos" element={<SilentSOS />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </PortalShell>
+  )
+}
+
+export default function App() {
+  const stats = useLiveStats()
+  const { theme, setTheme } = useTheme()
+
+  return (
+    <Routes>
+      <Route path="/operator/login" element={<OperatorLogin />} />
+      <Route path="/operator/*" element={<OperatorApp stats={stats} theme={theme} setTheme={setTheme} />} />
+      <Route path="/*" element={<CitizenApp stats={stats} theme={theme} setTheme={setTheme} />} />
+    </Routes>
   )
 }
