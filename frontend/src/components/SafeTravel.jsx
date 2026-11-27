@@ -106,6 +106,7 @@ export default function SafeTravel() {
   const [ambulanceAlert, setAmbulanceAlert] = useState(false)
   const [ambulanceData, setAmbulanceData] = useState(null)
 
+  const [showSetup, setShowSetup] = useState(true)
   const routeCoordsRef = useRef([])
   const journeyIndexRef = useRef(0)
   const checkInTimerRef = useRef(null)
@@ -157,6 +158,7 @@ export default function SafeTravel() {
       routeCoordsRef.current = chosen?.coordinates || []
       setEtaSeconds(Math.round(chosen?.effective_duration_seconds || chosen?.duration_seconds || 600))
       setJourneyStarted(true)
+      setShowSetup(false)
       setJourneyPosition([lat, lng])
       journeyIndexRef.current = 0
       const nearIncident = incidentPoints.some((p) => (p[0] - lat) ** 2 + (p[1] - lng) ** 2 < 0.0004)
@@ -283,68 +285,82 @@ export default function SafeTravel() {
 
   return (
     <div className="h-full flex flex-col">
-      <div className="p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card flex flex-wrap items-center gap-3">
-        <input
-          type="text"
-          placeholder="Destination (or click map)"
-          value={destination}
-          onChange={(e) => setDestination(e.target.value)}
-          className="input-base w-52"
-        />
-        <input
-          type="text"
-          placeholder="Contact name"
-          value={contactName}
-          onChange={(e) => setContactName(e.target.value)}
-          className="input-base w-36"
-        />
-        <input
-          type="text"
-          placeholder="Contact phone"
-          value={contactPhone}
-          onChange={(e) => setContactPhone(e.target.value)}
-          className="input-base w-36"
-        />
-        <button
-          onClick={startJourney}
-          className="px-4 py-2 bg-accent/15 border border-accent text-slate-900 dark:text-accent rounded-lg font-mono font-semibold text-xs hover:bg-accent/25"
-        >
-          Start Journey
-        </button>
-
-        {journeyStarted && (
-          <>
-            <button onClick={simulateJourney} className="px-3 py-2 bg-slate-200 dark:bg-cyber-border/70 rounded-lg text-xs font-mono">
-              Step Route
-            </button>
-            <button onClick={simulateDeviation} className="px-3 py-2 bg-warn/20 border border-warn/40 text-amber-800 dark:text-warn rounded-lg text-xs font-mono">
-              Test Deviation
-            </button>
+      <div className="p-3 sm:p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card space-y-2.5">
+        {(!journeyStarted || showSetup) && (
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3">
+            <input
+              type="text"
+              placeholder="Destination (or tap map)"
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              className="input-base w-full sm:w-52"
+            />
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
+              <input
+                type="text"
+                placeholder="Contact name"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                className="input-base w-full sm:w-36"
+              />
+              <input
+                type="text"
+                placeholder="Contact phone"
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                className="input-base w-full sm:w-36"
+              />
+            </div>
             <button
-              onClick={() => {
-                setStationaryPrompt(true)
-                if (stationaryResponseTimerRef.current) clearTimeout(stationaryResponseTimerRef.current)
-                stationaryResponseTimerRef.current = setTimeout(async () => {
-                  const [lat, lng] = journeyPosition || [12.9716, 77.5946]
-                  try {
-                    await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, false, user?.uid || null)
-                    setDeviationAlert({ type: 'sos', message: 'No response — SOS sent to trusted contacts' })
-                  } catch (_) {}
-                  setStationaryPrompt(false)
-                  stationaryResponseTimerRef.current = null
-                }, STATIONARY_RESPONSE_MS)
-              }}
-              className="px-3 py-2 bg-danger/15 border border-danger/40 text-danger rounded-lg text-xs font-mono"
+              onClick={startJourney}
+              className="w-full sm:w-auto px-4 py-2 bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white rounded-lg font-display font-medium text-xs transition"
             >
-              Test Stationary
+              Start Journey
             </button>
-          </>
+          </div>
         )}
 
-        <label className="flex items-center gap-2 text-xs font-mono ml-auto cursor-pointer">
-          <input type="checkbox" checked={nightRiskVisible} onChange={(e) => setNightRiskVisible(e.target.checked)} />
-          Risk Heatmap ({incidentPoints.length})
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {journeyStarted && (
+            <>
+              <button
+                onClick={() => setShowSetup((s) => !s)}
+                className="px-2.5 py-1.5 bg-slate-100 dark:bg-cyber-elevated border border-slate-200 dark:border-cyber-border rounded-lg text-xs font-mono"
+              >
+                {showSetup ? 'Hide Setup' : 'Edit Trip'}
+              </button>
+              <button onClick={simulateJourney} className="px-2.5 py-1.5 bg-slate-200 dark:bg-cyber-border/70 rounded-lg text-xs font-mono">
+                Step Route
+              </button>
+              <button onClick={simulateDeviation} className="px-2.5 py-1.5 bg-warn/20 border border-warn/40 text-amber-800 dark:text-warn rounded-lg text-xs font-mono">
+                Test Deviation
+              </button>
+              <button
+                onClick={() => {
+                  setStationaryPrompt(true)
+                  if (stationaryResponseTimerRef.current) clearTimeout(stationaryResponseTimerRef.current)
+                  stationaryResponseTimerRef.current = setTimeout(async () => {
+                    const [lat, lng] = journeyPosition || [12.9716, 77.5946]
+                    try {
+                      await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, false, user?.uid || null)
+                      setDeviationAlert({ type: 'sos', message: 'No response — SOS sent to trusted contacts' })
+                    } catch (_) {}
+                    setStationaryPrompt(false)
+                    stationaryResponseTimerRef.current = null
+                  }, STATIONARY_RESPONSE_MS)
+                }}
+                className="px-2.5 py-1.5 bg-danger/15 border border-danger/40 text-danger rounded-lg text-xs font-mono"
+              >
+                Test Stationary
+              </button>
+            </>
+          )}
+
+          <label className="flex items-center gap-2 text-xs font-mono ml-auto cursor-pointer">
+            <input type="checkbox" checked={nightRiskVisible} onChange={(e) => setNightRiskVisible(e.target.checked)} />
+            Risk Heatmap ({incidentPoints.length})
+          </label>
+        </div>
       </div>
 
       {activeRouteObj?.incident_warnings?.length > 0 && (

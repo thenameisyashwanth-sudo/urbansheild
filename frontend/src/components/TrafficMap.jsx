@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import L from 'leaflet'
-import { MapContainer, CircleMarker, Polyline, Marker, Popup } from 'react-leaflet'
-import { ShieldAlert, CheckCircle2, AlertTriangle, Ambulance, SlidersHorizontal } from 'lucide-react'
+import { MapContainer, CircleMarker, Polyline, Marker, Popup, useMap } from 'react-leaflet'
+import { ShieldAlert, CheckCircle2, AlertTriangle, Ambulance, SlidersHorizontal, Map as MapIcon, List } from 'lucide-react'
 import MapTileLayer from './MapTileLayer'
 import {
   useTrafficWebSocket,
@@ -53,10 +53,22 @@ function createIncidentIcon() {
   })
 }
 
+function MapAutoResize({ active }) {
+  const map = useMap()
+  useEffect(() => {
+    if (active) {
+      const t = setTimeout(() => map.invalidateSize(), 60)
+      return () => clearTimeout(t)
+    }
+  }, [active, map])
+  return null
+}
+
 export default function TrafficMap({ mode = 'citizen' }) {
   const isOperator = mode === 'operator'
   const { user, profile } = useAuth()
 
+  const [mobileTab, setMobileTab] = useState('map') // 'map' | 'panel'
   const [traffic, setTraffic] = useState(null)
   const [vehicleFilter, setVehicleFilter] = useState('all')
   const [selectedSegId, setSelectedSegId] = useState(3)
@@ -185,8 +197,32 @@ export default function TrafficMap({ mode = 'citizen' }) {
 
   return (
     <div className="h-full flex flex-col lg:flex-row">
+      {/* Mobile View Switcher */}
+      <div className="lg:hidden grid grid-cols-2 gap-1 p-2 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card shrink-0">
+        <button
+          onClick={() => setMobileTab('map')}
+          className={`py-1.5 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition ${
+            mobileTab === 'map'
+              ? 'bg-cyan-50 dark:bg-cyber-elevated text-cyan-700 dark:text-accent border border-cyan-200 dark:border-accent/40'
+              : 'text-slate-600 dark:text-slate-400'
+          }`}
+        >
+          <MapIcon className="w-3.5 h-3.5" /> Live Map
+        </button>
+        <button
+          onClick={() => setMobileTab('panel')}
+          className={`py-1.5 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition ${
+            mobileTab === 'panel'
+              ? 'bg-cyan-50 dark:bg-cyber-elevated text-cyan-700 dark:text-accent border border-cyan-200 dark:border-accent/40'
+              : 'text-slate-600 dark:text-slate-400'
+          }`}
+        >
+          <List className="w-3.5 h-3.5" /> {isOperator ? 'Signals & Controls' : 'Corridors & Report'}
+        </button>
+      </div>
+
       {/* Sidebar */}
-      <aside className="w-full lg:w-96 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card overflow-auto p-4 space-y-5">
+      <aside className={`${mobileTab === 'panel' ? 'flex-1' : 'hidden'} lg:block w-full lg:w-96 shrink-0 lg:border-r border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card overflow-auto p-4 space-y-5`}>
         {/* Top 5 Congested */}
         <div>
           <div className="flex items-center justify-between mb-3">
@@ -433,8 +469,8 @@ export default function TrafficMap({ mode = 'citizen' }) {
       </aside>
 
       {/* Map */}
-      <div className="flex-1 min-h-[380px] relative">
-        <div className="absolute top-3 right-3 z-[500] flex flex-wrap gap-1 bg-white/90 dark:bg-cyber-card/90 backdrop-blur px-2 py-1.5 rounded-lg border border-slate-200 dark:border-cyber-border shadow-md">
+      <div className={`${mobileTab === 'map' ? 'flex-1' : 'hidden'} lg:block lg:flex-1 min-h-[300px] relative`}>
+        <div className="absolute top-3 left-14 right-3 lg:left-auto lg:right-3 z-[500] flex items-center gap-1 overflow-x-auto bg-white/95 dark:bg-cyber-card/95 backdrop-blur px-2 py-1.5 rounded-lg border border-slate-200 dark:border-cyber-border shadow-md">
           {[
             { id: 'all', label: 'All' },
             { id: 'bike', label: 'Bike' },
@@ -446,10 +482,10 @@ export default function TrafficMap({ mode = 'citizen' }) {
             <button
               key={f.id}
               onClick={() => setVehicleFilter(f.id)}
-              className={`px-2 py-1 rounded text-[11px] font-mono transition ${
+              className={`px-2 py-1 rounded text-[11px] font-mono whitespace-nowrap transition ${
                 vehicleFilter === f.id
-                  ? 'bg-accent/20 border border-accent text-slate-900 dark:text-accent font-semibold'
-                  : 'text-slate-600 dark:text-content/75 hover:bg-slate-200/70 dark:hover:bg-cyber-border/50'
+                  ? 'bg-accent/20 border border-accent/60 text-slate-900 dark:text-accent font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-cyber-border/50'
               }`}
             >
               {f.label}
@@ -458,6 +494,7 @@ export default function TrafficMap({ mode = 'citizen' }) {
         </div>
 
         <MapContainer center={BANGALORE_CENTER} zoom={12} className="h-full w-full" scrollWheelZoom>
+          <MapAutoResize active={mobileTab === 'map'} />
           <MapTileLayer />
           {segmentStats.map((s) => (
             <Polyline
@@ -532,7 +569,7 @@ export default function TrafficMap({ mode = 'citizen' }) {
           ))}
         </MapContainer>
 
-        <div className="absolute bottom-3 left-3 z-[500] bg-white/90 dark:bg-cyber-card/90 backdrop-blur px-3 py-1.5 rounded-lg border border-slate-200 dark:border-cyber-border text-[11px] font-mono flex flex-wrap gap-3 shadow-md">
+        <div className="absolute bottom-6 sm:bottom-3 left-3 z-[500] bg-white/90 dark:bg-cyber-card/90 backdrop-blur px-2.5 py-1 rounded-lg border border-slate-200 dark:border-cyber-border text-[10px] sm:text-[11px] font-mono flex flex-wrap gap-2.5 shadow-md">
           <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" /> Free / Green Wave</span>
           <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" /> Moderate</span>
           <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-danger inline-block" /> Heavy</span>
