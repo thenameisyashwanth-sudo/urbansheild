@@ -190,11 +190,11 @@ export default function TrafficMap({ mode = 'citizen' }) {
         {/* Top 5 Congested */}
         <div>
           <div className="flex items-center justify-between mb-3">
-            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent">Top 5 Congested Corridors</h2>
+            <h2 className="font-display font-semibold text-sm tracking-tight text-slate-900 dark:text-slate-100">Top 5 Congested Corridors</h2>
             <span className={`text-[10px] font-mono px-2 py-0.5 rounded border ${
               wsStatus === 'live'
-                ? 'border-success/40 text-emerald-700 dark:text-success bg-success/10'
-                : 'border-warn/40 text-amber-700 dark:text-warn bg-warn/10'
+                ? 'border-success/30 text-emerald-700 dark:text-success bg-success/10'
+                : 'border-warn/30 text-amber-700 dark:text-warn bg-warn/10'
             }`}>
               {wsStatus === 'live' ? 'LIVE WS' : 'POLLING'}
             </span>
@@ -203,19 +203,19 @@ export default function TrafficMap({ mode = 'citizen' }) {
             {topCongested.map((s, i) => {
               const pct = Math.round(s.congestion_index * 100)
               return (
-                <li key={s.segment_id} className="p-2 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
-                  <div className="flex items-center gap-2 text-xs mb-1">
-                    <span className="w-5 h-5 rounded bg-accent/15 text-slate-900 dark:text-accent flex items-center justify-center font-mono font-bold">{i + 1}</span>
-                    <span className="flex-1 font-medium truncate">{s.name}</span>
-                    <span className="font-mono text-slate-500 dark:text-content/60">{s.avg_speed_kmh} km/h</span>
-                    <span className="font-mono font-semibold">{pct}%</span>
+                <li key={s.segment_id} className="p-2.5 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
+                  <div className="flex items-center gap-2 text-xs mb-1.5">
+                    <span className="w-5 h-5 rounded bg-slate-200/80 dark:bg-cyber-elevated text-slate-700 dark:text-accent flex items-center justify-center font-mono text-[11px] font-medium">{i + 1}</span>
+                    <span className="flex-1 font-medium text-slate-800 dark:text-slate-200 truncate">{s.name}</span>
+                    <span className="font-mono text-slate-500 dark:text-slate-400">{s.avg_speed_kmh} km/h</span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-slate-100">{pct}%</span>
                   </div>
                   <div className="h-1 w-full rounded-full bg-slate-200 dark:bg-cyber-border overflow-hidden">
                     <div
                       className="h-full rounded-full transition-all"
                       style={{
                         width: `${Math.min(100, Math.max(6, pct))}%`,
-                        backgroundColor: colorMap[s.color] || '#00f0ff',
+                        backgroundColor: colorMap[s.color] || '#22d3ee',
                       }}
                     />
                   </div>
@@ -227,7 +227,7 @@ export default function TrafficMap({ mode = 'citizen' }) {
 
         {/* Signal Timing Table (with Operator Manual Overrides) */}
         <div>
-          <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">
+          <h2 className="font-display font-semibold text-sm tracking-tight text-slate-900 dark:text-slate-100 mb-2">
             {isOperator ? 'Signal Phase & Overrides' : 'Live Signal Phases'}
           </h2>
           <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-cyber-border">

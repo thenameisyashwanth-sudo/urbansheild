@@ -109,11 +109,11 @@ export default function CityPlanner() {
     <div className="h-full flex flex-col">
       <div className="p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card flex flex-wrap items-center gap-4">
         <div>
-          <h1 className="text-lg font-mono font-semibold text-slate-900 dark:text-accent">Traffic Analytics &amp; Planning</h1>
-          <p className="text-xs text-slate-500 dark:text-content/60">
-            Avg Congestion: <strong className="font-mono">{summary.avg_congestion_pct ?? '—'}%</strong> · Avg Speed:{' '}
-            <strong className="font-mono">{summary.avg_speed_kmh ?? '—'} km/h</strong> · Ambulance Avg ETA:{' '}
-            <strong className="font-mono">{summary.avg_ambulance_eta_min ?? 0}m</strong>
+          <h1 className="text-lg font-display font-semibold tracking-tight text-slate-900 dark:text-slate-100">Traffic Analytics &amp; Planning</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Avg Congestion: <strong className="font-mono text-slate-700 dark:text-slate-200">{summary.avg_congestion_pct ?? '—'}%</strong> · Avg Speed:{' '}
+            <strong className="font-mono text-slate-700 dark:text-slate-200">{summary.avg_speed_kmh ?? '—'} km/h</strong> · Ambulance Avg ETA:{' '}
+            <strong className="font-mono text-slate-700 dark:text-slate-200">{summary.avg_ambulance_eta_min ?? 0}m</strong>
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">

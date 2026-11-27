@@ -121,8 +121,8 @@ export default function SilentSOS() {
     <div className="h-full flex flex-col md:flex-row">
       <div className="p-4 md:w-96 shrink-0 bg-white dark:bg-cyber-card border-b md:border-b-0 md:border-r border-slate-200 dark:border-cyber-border overflow-auto space-y-4">
         <div>
-          <h1 className="text-lg font-mono font-semibold text-slate-900 dark:text-accent">Silent SOS</h1>
-          <p className="text-xs text-slate-500 dark:text-content/60">Account: <span className="font-medium">{displayName}</span></p>
+          <h1 className="text-lg font-display font-semibold tracking-tight text-slate-900 dark:text-slate-100">Silent SOS</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Account: <span className="font-medium text-slate-700 dark:text-slate-200">{displayName}</span></p>
         </div>
 
         <div className="space-y-2">

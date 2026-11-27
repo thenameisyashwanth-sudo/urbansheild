@@ -19,10 +19,10 @@ export default function Globe3DDemo({ onMarkerClick, onMarkerHover }) {
     <Globe3D
       markers={sampleMarkers}
       config={{
-        atmosphereColor: "#00f0ff",
-        atmosphereIntensity: 0.25,
+        atmosphereColor: "#0891b2",
+        atmosphereIntensity: 0.16,
         bumpScale: 5,
-        autoRotateSpeed: 0.3,
+        autoRotateSpeed: 0.25,
         showAtmosphere: true,
       }}
       onMarkerClick={onMarkerClick}

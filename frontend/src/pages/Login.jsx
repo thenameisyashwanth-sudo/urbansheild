@@ -128,30 +128,26 @@ export default function Login() {
         <div className="w-full h-full opacity-90">
           <Globe3DDemo />
         </div>
-        {/* Unique divider: gradient glow seam */}
-        <div className="absolute right-0 top-0 bottom-0 w-px z-20">
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-accent/40 to-transparent opacity-60" />
-          <div className="absolute inset-0 bg-accent/20 w-[2px] blur-sm" />
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-1 h-24 rounded-full bg-accent/50 blur-md animate-pulse" />
-        </div>
-        <div className="absolute bottom-6 left-6 z-20 text-accent/80 text-sm font-mono">
-          UrbanShield — Global Smart City Safety
+        {/* Hairline seam */}
+        <div className="absolute right-0 top-0 bottom-0 w-px z-20 bg-gradient-to-b from-transparent via-slate-300 dark:via-cyber-border to-transparent" />
+        <div className="absolute bottom-6 left-6 z-20 text-slate-500 dark:text-slate-400 text-xs font-mono tracking-wide">
+          UrbanShield · Smart Traffic &amp; Public Safety
         </div>
       </div>
 
       {/* Right: Auth */}
       <div className="flex-1 flex flex-col justify-center items-center p-6 lg:p-12 max-w-xl mx-auto">
         <div className="w-full">
-          <div className="flex flex-col items-center gap-4 mb-10 text-center">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-accent to-cyber-purple flex items-center justify-center shadow-[0_0_25px_rgba(0,240,255,0.3)]">
-              <Shield className="w-6 h-6 text-white" />
+          <div className="flex flex-col items-center gap-3 mb-9 text-center">
+            <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-cyber-card border border-slate-200 dark:border-accent/30 flex items-center justify-center text-cyan-700 dark:text-accent">
+              <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-3xl lg:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-accent to-cyber-purple bg-clip-text text-transparent">
+              <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
                 UrbanShield
               </h1>
-              <p className="text-slate-600 dark:text-content/70 text-sm lg:text-base">
-                Smart City Safety Platform
+              <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
+                Smart Traffic &amp; Citizen Safety Portal
               </p>
             </div>
           </div>
@@ -194,8 +190,8 @@ export default function Login() {
           ) : !isProfileComplete ? (
             <form onSubmit={onProfileSubmit} noValidate className="space-y-4">
               <div className="text-center mb-4">
-                <h2 className="text-lg font-semibold text-cyan-700 dark:text-accent">Complete your profile</h2>
-                <p className="text-xs text-slate-500 dark:text-content/60 mt-1">Fields marked with * are mandatory for emergency &amp; SOS services.</p>
+                <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Complete your profile</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Fields marked with * are mandatory for emergency &amp; SOS services.</p>
               </div>
               <div className="space-y-3">
                 <div>
@@ -302,7 +298,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full px-6 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-700 dark:bg-accent/20 dark:border dark:border-accent text-white dark:text-accent font-semibold dark:hover:bg-accent/30 hover:shadow-[0_0_20px_rgba(0,240,255,0.2)] transition-all disabled:opacity-50"
+                className="w-full px-6 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white font-display font-medium text-sm transition disabled:opacity-50"
               >
                 {loading ? 'Saving Profile…' : 'Save & Continue'}
               </button>
@@ -310,19 +306,19 @@ export default function Login() {
           ) : null}
 
           {err && (
-            <div className="mt-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-sm text-rose-600 dark:text-rose-400">
+            <div className="mt-4 p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger">
               {err}
             </div>
           )}
         </div>
 
-        <p className="mt-8 text-xs text-slate-500 dark:text-content/50 text-center">
+        <p className="mt-8 text-xs text-slate-500 dark:text-slate-500 text-center">
           Your data is stored securely in Firebase. Emergency contacts and SOS features require a complete profile.
         </p>
         <div className="mt-4 text-center">
           <Link
             to="/operator/login"
-            className="inline-block text-xs font-mono text-accent/90 hover:text-accent underline underline-offset-4"
+            className="inline-block text-xs font-mono text-slate-600 dark:text-slate-400 hover:text-cyan-700 dark:hover:text-accent underline underline-offset-4"
           >
             Traffic Control Operator? Sign in to Command Center →
           </Link>

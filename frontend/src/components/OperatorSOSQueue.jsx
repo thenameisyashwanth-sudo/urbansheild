@@ -73,7 +73,7 @@ export default function OperatorSOSQueue() {
         {/* Citizen SOS Queue */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent flex items-center gap-2">
+            <h2 className="font-display font-semibold text-sm tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <Siren className="w-4 h-4 text-danger" /> Incoming Citizen SOS
             </h2>
             <span className="font-mono text-[11px] text-slate-500 dark:text-content/60">

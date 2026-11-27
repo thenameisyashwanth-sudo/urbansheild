@@ -209,21 +209,21 @@ export default function EmergencyCorridor() {
 
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card">
         <div>
-          <h1 className="text-lg font-mono font-semibold text-slate-900 dark:text-accent">Emergency Corridor — Green-Wave Control</h1>
-          <p className="text-xs text-slate-500 dark:text-content/60">OSRM real-road routing, live signal preemption, and CCTV dispute resolution</p>
+          <h1 className="text-lg font-display font-semibold tracking-tight text-slate-900 dark:text-slate-100">Emergency Corridor — Green-Wave Control</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">OSRM real-road routing, live signal preemption, and CCTV dispute resolution</p>
         </div>
         <div className="flex items-center gap-2">
           {ambulance && ambulance.status !== 'resolved' && (
             <button
               onClick={handleResolve}
-              className="px-3 py-2 bg-success/20 border border-success/50 text-emerald-800 dark:text-success rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5"
+              className="px-3 py-2 bg-success/15 border border-success/40 text-emerald-800 dark:text-success rounded-lg text-xs font-medium flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" /> Mark Resolved
             </button>
           )}
           <button
             onClick={() => setShowRegisterModal(true)}
-            className="px-4 py-2 bg-accent/15 border border-accent text-slate-900 dark:text-accent rounded-lg font-mono font-semibold text-xs flex items-center gap-2 hover:bg-accent/25"
+            className="px-4 py-2 bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white rounded-lg font-medium text-xs flex items-center gap-2 transition"
           >
             <Ambulance className="w-4 h-4" /> Dispatch Ambulance
           </button>

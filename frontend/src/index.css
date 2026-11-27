@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&family=JetBrains+Mono:wght@400;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,46 +6,87 @@
 
 body {
   margin: 0;
-  font-family: 'DM Sans', system-ui, sans-serif;
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   background: #f8fafc;
   color: #0f172a;
-  transition: background 0.3s, color 0.3s;
+  transition: background 0.25s ease, color 0.25s ease;
 }
+
 html.dark body {
-  background: #0a0e17;
-  color: #f1f5f9;
+  background: #080b10;
+  color: #e2e8f0;
+}
+
+/* Subtle dark scrollbar */
+html.dark ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+html.dark ::-webkit-scrollbar-track {
+  background: #080b10;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #1e2736;
+  border-radius: 999px;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #2c394f;
 }
 
 @layer components {
-  /* Input base: visible placeholders in both themes, overridable by utility classes */
   .input-base {
     @apply rounded-lg border px-3 py-2 text-sm transition-colors;
-    @apply bg-slate-100 border-slate-300 text-slate-900 placeholder:text-slate-500;
-    @apply focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/50;
+    @apply bg-white border-slate-300 text-slate-900 placeholder:text-slate-400;
+    @apply focus:border-cyan-600 focus:outline-none focus:ring-1 focus:ring-cyan-600/30;
   }
+
   html.dark .input-base {
-    @apply bg-cyber-card border-cyber-border text-content placeholder:text-content/60;
+    @apply bg-cyber-elevated border-cyber-border text-slate-100 placeholder:text-slate-500;
+    @apply focus:border-accent/60 focus:ring-1 focus:ring-accent/25;
   }
+
   select.input-base {
     @apply cursor-pointer;
   }
 }
 
 .leaflet-container {
-  font-family: 'DM Sans', system-ui, sans-serif;
-}
-html.dark .leaflet-container {
-  background: #0a0e17;
-}
-html.dark .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+  font-family: 'Inter', system-ui, sans-serif;
 }
 
-/* Ambulance flashing */
+html.dark .leaflet-container {
+  background: #080b10;
+}
+
+html.dark .leaflet-tile-pane {
+  filter: invert(94%) hue-rotate(180deg) brightness(80%) contrast(88%) saturate(60%);
+}
+
+html.dark .leaflet-popup-content-wrapper,
+html.dark .leaflet-popup-tip {
+  background: #0e131b;
+  color: #e2e8f0;
+  border: 1px solid #1e2736;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
+}
+
+html.dark .leaflet-control-zoom a {
+  background: #0e131b;
+  color: #cbd5e1;
+  border-color: #1e2736;
+}
+html.dark .leaflet-control-zoom a:hover {
+  background: #141b26;
+  color: #22d3ee;
+}
+
 @keyframes ambulance-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.7; transform: scale(1.2); }
+  50% { opacity: 0.72; transform: scale(1.18); }
 }
+
 .ambulance-dot {
-  animation: ambulance-pulse 0.8s ease-in-out infinite;
+  animation: ambulance-pulse 0.85s ease-in-out infinite;
 }
