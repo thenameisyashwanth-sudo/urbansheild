@@ -1,127 +1,97 @@
-# UrbanShield — Smart City Public Safety & Traffic Intelligence
+# UrbanShield — Smart Traffic & Citizen Safety Platform
 
-Full-stack hackathon prototype for Indian cities: smart traffic dashboard, emergency corridor, silent SOS, safe travel, and resource optimisation. Uses **simulated/mock data** where real government APIs are unavailable; architecture is production-ready for swapping in live data later.
+Full-stack smart city traffic management and citizen public safety platform featuring separated **Citizen** and **Operator Control Center** portals, real-time WebSocket synchronization, persistent flowing traffic simulation, Green-Wave emergency preemption, congestion-scored routing, and database-backed emergency alerting.
 
 ---
 
 ## Tech Stack
 
-| Layer      | Technology |
-|-----------|------------|
-| Frontend  | React + Tailwind CSS + Vite |
-| Maps      | Leaflet.js + OpenStreetMap (no API key) |
-| Backend   | Python FastAPI |
-| Database  | SQLite (hackathon); upgrade path to PostgreSQL + PostGIS |
-| Realtime  | WebSockets |
-| Run       | Docker Compose or local (`npm start` + `uvicorn`) |
+| Layer | Technology |
+|---|---|
+| **Frontend** | React 18, Vite 5, Tailwind CSS 3, React Router 6, Lucide Icons, Three.js (`@react-three/fiber` / `drei`) |
+| **Maps & Routing** | Leaflet, React-Leaflet, `leaflet.heat`, OpenStreetMap tiles (dark/light themed), OSRM Driving API |
+| **Backend** | Python 3.12, FastAPI, Uvicorn, Pydantic v2, `httpx` |
+| **Database** | PostgreSQL (`psycopg2-binary`, recommended via Neon) / SQLite fallback via SQLAlchemy 2.0 |
+| **Auth & Security** | HMAC-SHA256 JWT sessions, PBKDF2-HMAC-SHA256 password hashing, Role-Based Access Control (`require_operator` / `require_citizen`), Email OTP verification |
+| **Realtime** | Native FastAPI WebSockets (`/ws`) with automatic REST polling fallback |
+| **Notifications** | HTTPS Email API (Brevo / Resend for Render Free Tier) + SMTP fallback, optional Twilio WhatsApp |
+| **Deployment** | Vercel (Frontend), Render (Backend), Neon (Serverless PostgreSQL) |
 
 ---
 
-## Quick Start
+## Architecture & Key Features
 
-### Option A: Docker Compose (recommended)
+### 1. Separated Portals & Authentication
+- **Citizen Portal (`/`, `/safe-travel`, `/sos`):**
+  - **First-Time Sign Up with Email OTP:** Validates full name, city, DOB (auto-calculates age), mobile number, optional address, password, and a 6-digit single-use OTP sent via Brevo/Resend/SMTP (`POST /api/citizen/send-otp`, `POST /api/citizen/signup`).
+  - **Returning Sign In:** Fast login using normalized **Mobile Number + Password** (`POST /api/citizen/login`) with 7-day persistent JWT sessions (`GET /api/citizen/me`).
+- **Operator Control Center (`/operator/login`, `/operator/*`):**
+  - Separate operator login (`POST /api/operator/login`) with demo reviewer credentials (`operator` / `UrbanShield@2026` by default, configurable via environment variables).
+  - All operator control endpoints enforce `Depends(require_operator)` and reject unauthenticated requests (`401`).
 
-```bash
-# From repo root
-docker-compose up --build
-```
+### 2. Citizen Features
+- **Live Traffic Map (`/`):**
+  - Smoothly flowing persistent vehicles across 10 Bengaluru arterial corridors with vehicle-type filters (`Bike`, `Car`, `Auto`, `Heavy`, `EMS`), live signal phases, and active roadblock markers.
+  - **Report Road Hazard:** Citizens can submit road incidents (`Accident`, `Roadblock`, `Waterlogging`) directly to the Control Room queue (`POST /api/hazards/report`).
+  - **Active Ambulance Check:** When an ambulance is active, nearby citizens can vote `Yes` / `No` to confirm authenticity.
+- **Safe Travel (`/safe-travel`):**
+  - Tap-to-pin destination with reverse geocoding (Nominatim), comparing OSRM **Primary vs. Alternate routes** scored against live corridor congestion and active incidents (`POST /api/safe-travel/route`).
+  - Route deviation detection (~200m), 10-minute stationary safety check-in, risk heatmap overlay, and 500m incoming ambulance proximity alerts.
+- **Silent SOS (`/sos`):**
+  - Hold-to-activate (3s hold + 5s cancel window) with emergency category selection (`Personal Safety / Harassment`, `Being Followed`, `Medical / Accident`, `Vehicle Breakdown`, `Other`).
+  - **Database Trusted Contact Lookup (`GET /api/citizen/lookup`):** Entering a trusted contact's mobile number looks up registered Citizen accounts in the database and sends a real emergency email (with live Google Maps coordinates) via Brevo/Resend, alongside live Control Room status tracking (`Active` → `Unit Dispatched` → `Resolved`).
+  - Scoped SOS history (`user_uid`) so citizens see only their own alerts.
 
-- **Frontend:** http://localhost:5173  
-- **Backend API:** http://localhost:8000  
-- **API docs:** http://localhost:8000/docs  
-
-### Option B: Local (no Docker)
-
-**Terminal 1 — Backend**
-
-```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
-```
-
-**Terminal 2 — Frontend**
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:5173. The frontend proxies `/api` and `/ws` to the backend.
-
----
-
-## Features
-
-### 1. Traffic Intelligence
-- Leaflet map of Bengaluru with **10 fixed road segments**.
-- **Simulated traffic:** 50–100 vehicles every 5s (bike/car/auto/truck/bus/ambulance); colored dots (green=bike, blue=car, yellow=auto, purple=truck, red=bus, flashing red=ambulance).
-- **Congestion engine:** segment color by congestion index (green &lt; 0.3, yellow 0.3–0.6, red &gt; 0.6).
-- **Sidebar:** top 5 congested segments; **signal recommendation table** (road, congestion %, recommended green duration, vehicle mix).
-
-### 2. Emergency Corridor
-- **Ambulance Dispatch** button: spawns ambulance, random origin → random hospital (Victoria, Manipal, Fortis Bannerghatta).
-- Shortest route via **OSRM** (Leaflet Routing Machine / free); route drawn in orange; **ETA countdown**.
-- **Alerts panel:** WhatsApp-style message (“AMBULANCE ALERT: Route from X to Y, ETA: Z, clear: [roads]”).
-- **Driver alert** for vehicles within 500m: “Ambulance approaching — move to the left.”
-- **Emergency log** table: timestamp, origin, destination, route, ETA, status.
-
-### 3. Silent SOS
-- **Mobile-style UI:** large red SOS button; **hold 3s** to activate; **5s cancel** window.
-- On confirm: browser geolocation → backend; **112 / WhatsApp / SMS** simulated and shown in **Alert Delivery Status** (green checkmarks).
-- **SOS history map:** past SOS as red/orange/green markers (active / responding / resolved); click for time, location, status.
-
-### 4. Safe Travel
-- **Start Journey:** destination, trusted contact; capture current location; draw route (OSRM); show ETA.
-- **Simulate Journey** moves marker along route; **Simulate Deviation** moves 200m off → **deviation alert** and optional escalation.
-- **Check-in at ETA:** “Reached safely? [YES] [NO / SOS]”; no response in 10s → auto-escalate to SOS.
-- **Night risk:** toggle heatmap of 30 mock incident points; warning if route passes within 300m of high-density cluster.
-
-### 5. City Planner (Resource Optimisation)
-- **Incident heatmap:** SOS + deviation + congestion from DB; time filter: Today / 7 days / 30 days.
-- **5×5 zones:** incident_density, infrastructure_score, gap_score; **top 3 gap zones** in red on map.
-- **Ranked recommendations** (mock text): streetlights, ambulance points, traffic officers.
-- **Budget simulation:** input ₹ lakhs; optimal allocation (streetlight ₹2L, ambulance point ₹15L, officer ₹0.5L/week) with simple bar display.
-
----
-
-## Demo Mode
-
-Toggle **Demo Mode** in the top bar. Every **30 seconds** it auto-runs:
-
-1. Spawn 80 vehicles  
-2. Create congestion event  
-3. Dispatch an ambulance  
-4. Trigger a Silent SOS from a random location  
-5. Show a deviation alert on Safe Travel  
-
-Use this for judge demos without manual interaction.
+### 3. Operator Control Center Features
+- **Traffic Command (`/operator`):**
+  - Top 5 congested corridors and PCU-weighted adaptive green-signal recommendations.
+  - **Manual Signal Overrides:** Force any junction signal to `Auto`, `Green`, or `Red` (`POST /api/signals/{segment_id}/override`), reflected live on citizen maps.
+  - **Incident & Bottleneck Control:** Activate or clear road incidents (`POST/DELETE /api/incidents/road`) and switch traffic scenarios (`Normal`, `Peak Hour`, `Monsoon`).
+- **Emergency Corridor (`/operator/emergency`):**
+  - Dispatches ambulances with real OSRM street names, animated live route tracking, ETA countdown, and automatic **Green-Wave signal preemption** along intersecting corridors.
+  - **Control Room CCTV Spot-Check:** Resolves disputed ambulance dispatches (`>20%` citizen "No" votes) via `POST /api/ambulance/{log_id}/cctv-verify` and marks corridors resolved (`POST /api/ambulance/{log_id}/resolve`).
+- **SOS & Safety Queue (`/operator/sos-queue`):**
+  - Unified WebSocket command feed of incoming Citizen SOS alerts, Safe Travel deviations, and pending Citizen Hazard reports (`Verify & Activate on Map` / `Dismiss`), with `Dispatch Unit` and `Resolve` actions synced live back to citizens.
+- **Traffic Analytics & Planning (`/operator/analytics`):**
+  - Live congestion time-series chart (`TrafficSnapshot`), fleet mix bar, spatial incident heatmap, dynamic corridor gap scoring, and infrastructure budget allocator.
 
 ---
 
 ## Project Structure
 
-```
+```text
 urbanshield/
 ├── backend/
-│   ├── main.py          # FastAPI app, WebSocket, REST
-│   ├── simulation.py    # Vehicle/road segment generator (Bengaluru)
-│   ├── congestion.py    # Congestion index & signal recommendation
-│   ├── corridor.py      # Ambulance route (OSRM), hospitals
-│   ├── models.py        # SQLAlchemy models (SQLite)
+│   ├── main.py             # FastAPI app, REST endpoints, WebSocket manager
+│   ├── auth.py             # Operator & Citizen JWT, PBKDF2 hashing, Brevo/Resend/SMTP email
+│   ├── models.py           # SQLAlchemy ORM models (PostgreSQL / SQLite) + auto-migrations
+│   ├── simulation.py       # Persistent flowing vehicle simulation & scenarios
+│   ├── congestion.py       # PCU signal timing, Green-Wave preemption, signal overrides
+│   ├── corridor.py         # OSRM routing, street extraction, congestion route scoring
+│   ├── whatsapp.py         # Optional Twilio WhatsApp emergency formatting & delivery
 │   ├── requirements.txt
+│   ├── .env.example
 │   └── Dockerfile
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx
-│   │   ├── components/
-│   │   │   ├── TrafficMap.jsx
-│   │   │   ├── EmergencyCorridor.jsx
-│   │   │   ├── SilentSOS.jsx
-│   │   │   ├── SafeTravel.jsx
-│   │   │   └── CityPlanner.jsx
-│   │   └── hooks/useApi.js
+│   │   ├── App.jsx                         # Citizen & Operator portal shells + mobile bottom nav
+│   │   ├── config.js                       # API_BASE & WebSocket URL resolution
+│   │   ├── index.css                       # Tailwind styles, dark-mode map filters, autofill rules
+│   │   ├── auth/AuthProvider.jsx           # Dual Citizen & Operator JWT session context
+│   │   ├── hooks/useApi.js                 # WebSocket + polling fallback & typed API client
+│   │   ├── hooks/useTheme.js               # Dark / Light theme state
+│   │   ├── pages/Login.jsx                 # Citizen Sign In (phone+password) & Sign Up (Email OTP)
+│   │   ├── pages/OperatorLogin.jsx         # Operator Control Center login
+│   │   └── components/
+│   │       ├── MapTileLayer.jsx            # Shared OpenStreetMap TileLayer
+│   │       ├── TrafficMap.jsx              # Live map, signals, overrides, hazard reporting
+│   │       ├── SafeTravel.jsx              # Congestion-scored routing & deviation monitor
+│   │       ├── SilentSOS.jsx               # Hold-to-trigger SOS + DB contact lookup
+│   │       ├── EmergencyCorridor.jsx       # Ambulance Green-Wave dispatch & CCTV audit
+│   │       ├── OperatorSOSQueue.jsx        # Operator SOS, deviation & citizen hazard queue
+│   │       └── CityPlanner.jsx             # Traffic analytics, trend chart & budget planner
+│   ├── .env.example
+│   ├── .env.production
 │   ├── package.json
 │   └── Dockerfile
 ├── docker-compose.yml
@@ -130,42 +100,61 @@ urbanshield/
 
 ---
 
-## Navigation & UI
+## Quick Start (Local Development)
 
-- **Sidebar:** Traffic Intelligence | Emergency Corridor | Silent SOS | Safe Travel | City Planner  
-- **Top bar (live every 5s):** Active Vehicles | SOS Today | Avg Congestion % | Ambulance Dispatches | Demo Mode toggle  
-- **Theme:** Dark navy (`#0A0F1E`) sidebar, off-white (`#F5F2EB`) content, teal (`#00897B`) accents  
+### Option A: Local (Python + Node)
+
+**1. Backend**
+```bash
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
+API runs at `http://localhost:8000` (interactive docs at `http://localhost:8000/docs`).
+
+**2. Frontend**
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open `http://localhost:5173` (Vite proxies `/api` and `/ws` to `localhost:8000`).
+
+### Option B: Docker Compose
+```bash
+docker-compose up --build
+```
 
 ---
 
-## Deployment (Vercel + Render)
+## Deployment (Vercel + Render + Neon)
 
-### Vercel (frontend)
-1. Connect your repo to Vercel.
-2. Set **Root Directory** to `frontend`.
-3. Build command: `npm run build` | Output: `dist`.
-4. Environment variables (optional; `.env.production` has defaults):
-   - `VITE_API_URL` = `https://urbansheild.onrender.com/api`
-   - `VITE_WS_URL` = `wss://urbansheild.onrender.com`
+### 1. Database (Neon Serverless PostgreSQL)
+1. Create a free PostgreSQL project on [Neon](https://neon.tech) and copy the **unpooled** connection string (`postgresql://...?sslmode=require`).
+2. Add it as `DATABASE_URL` in Render so Citizen accounts, OTPs, and SOS logs persist across redeploys.
 
-### Render (backend)
-1. Create a Web Service; connect your repo.
-2. Set **Root Directory** to `backend`.
-3. Build: `pip install -r requirements.txt`
-4. Start: `uvicorn main:app --host 0.0.0.0 --port $PORT`
-5. Optional env: `CORS_ORIGINS` = comma-separated URLs (e.g. your Vercel app URL).
+### 2. Backend (Render)
+- **Root Directory:** `backend`
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `uvicorn main:app --host 0.0.0.0 --port $PORT`
+- **Environment Variables:**
+  - `DATABASE_URL` — Neon PostgreSQL connection string
+  - `JWT_SECRET` — Secret key for signing Citizen & Operator JWTs
+  - `OPERATOR_USERNAME` / `OPERATOR_PASSWORD` — Control Center credentials (defaults: `operator` / `UrbanShield@2026`)
+  - `BREVO_API_KEY` & `EMAIL_FROM` — For Email OTP and SOS emergency emails over HTTPS port 443 *(Render Free Tier blocks outbound SMTP ports 25/465/587)*
+  - `CORS_ORIGINS` — Comma-separated allowed frontend origins (e.g. your Vercel URL)
+  - Optional: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`
 
----
-
-## Production Readiness
-
-- **Data:** All feeds are mocked/simulated; replace with real APIs (e.g. traffic, 108 ambulance, 112) in the same endpoints.
-- **DB:** SQLite for speed; for production, point SQLAlchemy to PostgreSQL and add PostGIS for spatial queries.
-- **Auth:** No auth in prototype; add admin auth for City Planner and optional user auth for Safe Travel / SOS.
-- **Notifications:** Alerts are logged to the Alerts Panel; integrate WhatsApp Business API / SMS gateway when moving to production.
+### 3. Frontend (Vercel)
+- **Root Directory:** `frontend`
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Environment Variables** (defaults configured in `frontend/.env.production`):
+  - `VITE_API_URL` = `https://<your-render-service>.onrender.com/api`
+  - `VITE_WS_URL` = `wss://<your-render-service>.onrender.com/ws`
 
 ---
 
 ## License
 
-MIT (hackathon prototype).
+MIT
