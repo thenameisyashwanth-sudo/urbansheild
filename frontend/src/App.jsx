@@ -41,7 +41,7 @@ const CITIZEN_NAV = [
 ]
 
 const OPERATOR_NAV = [
-  { path: '/operator', label: 'Traffic Command', shortLabel: 'Traffic', Icon: Activity, end: true },
+  { path: '/operator', label: 'Traffic Control', shortLabel: 'Traffic', Icon: Activity, end: true },
   { path: '/operator/emergency', label: 'Emergency Corridor', shortLabel: 'Corridor', Icon: Ambulance },
   { path: '/operator/sos-queue', label: 'SOS & Safety Queue', shortLabel: 'SOS Queue', Icon: Siren },
   { path: '/operator/analytics', label: 'Traffic Analytics', shortLabel: 'Analytics', Icon: BarChart3 },
@@ -62,15 +62,15 @@ function ProfileModal({ open, onClose, mode, profile, user, operator, onSignOut 
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-full bg-cyan-50 dark:bg-cyber-elevated border border-cyan-200 dark:border-accent/40 flex items-center justify-center font-display font-bold text-cyan-700 dark:text-accent">
+            <div className="w-11 h-11 rounded-full bg-cyan-50 dark:bg-cyber-elevated border border-cyan-200 dark:border-cyan-500/30 flex items-center justify-center font-bold text-cyan-700 dark:text-accent">
               {(isOp ? operator?.username?.[0] : profile?.displayName?.[0] || 'U')?.toUpperCase()}
             </div>
             <div>
-              <h3 className="font-display font-semibold text-base text-slate-900 dark:text-slate-100">
+              <h3 className="font-semibold text-base text-slate-900 dark:text-white">
                 {isOp ? `Operator: ${operator?.username}` : profile?.displayName || 'Citizen Profile'}
               </h3>
-              <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                {isOp ? 'Control Room Authority' : 'Verified Citizen Account'}
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {isOp ? 'Control Room Account' : 'Verified Citizen Account'}
               </span>
             </div>
           </div>
@@ -89,7 +89,7 @@ function ProfileModal({ open, onClose, mode, profile, user, operator, onSignOut 
               <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
                 <Mail className="w-3.5 h-3.5" /> Email
               </span>
-              <span className="font-mono text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+              <span className="text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
                 {profile.email || user?.email}
                 <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
               </span>
@@ -98,7 +98,7 @@ function ProfileModal({ open, onClose, mode, profile, user, operator, onSignOut 
               <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
                 <Phone className="w-3.5 h-3.5" /> Mobile
               </span>
-              <span className="font-mono text-slate-900 dark:text-slate-100">{profile.phone}</span>
+              <span className="text-slate-900 dark:text-slate-100 tabular-nums">{profile.phone}</span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
@@ -108,14 +108,14 @@ function ProfileModal({ open, onClose, mode, profile, user, operator, onSignOut 
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                <Calendar className="w-3.5 h-3.5" /> DOB / Age
+                <Calendar className="w-3.5 h-3.5" /> DOB &amp; Age
               </span>
-              <span className="font-mono text-slate-900 dark:text-slate-100">
+              <span className="text-slate-900 dark:text-slate-100 tabular-nums">
                 {profile.dob} {profile.age ? `(${profile.age} yrs)` : ''}
               </span>
             </div>
             {profile.address && (
-              <div className="flex items-start justify-between gap-3 pt-1 border-t border-slate-200 dark:border-cyber-border">
+              <div className="flex items-start justify-between gap-3 pt-1.5 border-t border-slate-200 dark:border-cyber-border">
                 <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400 shrink-0">
                   <Home className="w-3.5 h-3.5" /> Address
                 </span>
@@ -149,15 +149,15 @@ function PortalShell({ mode, navItems, stats, theme, setTheme, accountLabel, pro
       {/* Header */}
       <header className="flex items-center h-14 px-3 sm:px-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card shrink-0 gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-cyber-elevated border border-slate-200 dark:border-accent/30 flex items-center justify-center text-cyan-700 dark:text-accent">
+          <div className="w-8 h-8 rounded-lg bg-cyan-50 dark:bg-cyber-elevated border border-cyan-200 dark:border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-accent">
             <Shield className="w-4 h-4" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-display font-semibold text-base tracking-tight text-slate-900 dark:text-slate-100">
+            <span className="font-bold text-base tracking-tight text-slate-900 dark:text-white">
               UrbanShield
             </span>
             {isOp && (
-              <span className="text-[10px] font-mono uppercase tracking-widest px-1.5 py-0.5 rounded bg-slate-100 dark:bg-cyber-elevated border border-slate-200 dark:border-cyber-border text-slate-600 dark:text-accent">
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-cyan-50 dark:bg-cyber-elevated border border-cyan-200 dark:border-cyan-500/30 text-cyan-700 dark:text-accent">
                 Control
               </span>
             )}
@@ -165,23 +165,23 @@ function PortalShell({ mode, navItems, stats, theme, setTheme, accountLabel, pro
         </div>
 
         {/* Desktop Telemetry */}
-        <div className="hidden lg:flex items-center gap-5 text-xs font-mono text-slate-500 dark:text-slate-400 ml-3">
-          <span>Vehicles <strong className="text-slate-900 dark:text-slate-100 font-medium">{stats.active_vehicles ?? '—'}</strong></span>
-          <span>Load <strong className="text-slate-900 dark:text-slate-100 font-medium">{stats.avg_congestion_pct ?? '—'}%</strong></span>
-          <span>Avg Speed <strong className="text-slate-900 dark:text-slate-100 font-medium">{stats.avg_speed_kmh ?? '—'} km/h</strong></span>
+        <div className="hidden lg:flex items-center gap-5 text-xs text-slate-500 dark:text-slate-400 ml-3 tabular-nums">
+          <span>Vehicles: <strong className="text-slate-900 dark:text-slate-100 font-semibold">{stats.active_vehicles ?? '—'}</strong></span>
+          <span>Congestion: <strong className="text-slate-900 dark:text-slate-100 font-semibold">{stats.avg_congestion_pct ?? '—'}%</strong></span>
+          <span>Avg Speed: <strong className="text-slate-900 dark:text-slate-100 font-semibold">{stats.avg_speed_kmh ?? '—'} km/h</strong></span>
           {stats.green_wave_active && (
-            <span className="text-emerald-700 dark:text-success flex items-center gap-1.5">
-              <Radio className="w-3.5 h-3.5 animate-pulse" /> Green Wave
+            <span className="text-emerald-700 dark:text-success font-medium flex items-center gap-1.5">
+              <Radio className="w-3.5 h-3.5 animate-pulse" /> Green Wave Active
             </span>
           )}
           {isOp && activeSosCount > 0 && (
-            <NavLink to="/operator/sos-queue" className="text-danger flex items-center gap-1 font-medium">
+            <NavLink to="/operator/sos-queue" className="text-danger flex items-center gap-1 font-semibold">
               <Siren className="w-3.5 h-3.5 animate-pulse" /> {activeSosCount} Active SOS
             </NavLink>
           )}
           {(stats.active_incidents ?? 0) > 0 && (
-            <span className="text-amber-700 dark:text-warn flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" /> {stats.active_incidents} Incident
+            <span className="text-amber-700 dark:text-warn font-medium flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5" /> {stats.active_incidents} Incident{stats.active_incidents > 1 ? 's' : ''}
             </span>
           )}
         </div>
@@ -196,29 +196,27 @@ function PortalShell({ mode, navItems, stats, theme, setTheme, accountLabel, pro
             <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>
 
-          {/* Profile button (visible on BOTH mobile and desktop!) */}
           <button
             onClick={() => setProfileOpen(true)}
             className="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-cyber-elevated hover:bg-slate-200 dark:hover:bg-cyber-border text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-cyber-border flex items-center gap-1.5 transition max-w-[150px]"
           >
-            <User className="w-3.5 h-3.5 text-cyan-700 dark:text-accent shrink-0" />
+            <User className="w-3.5 h-3.5 text-cyan-600 dark:text-accent shrink-0" />
             <span className="truncate">{accountLabel}</span>
           </button>
         </div>
       </header>
 
-      {/* Mobile Compact Telemetry Strip */}
-      <div className="lg:hidden flex items-center justify-between gap-2 px-3 py-1.5 bg-slate-100/80 dark:bg-cyber-card/80 border-b border-slate-200 dark:border-cyber-border text-[11px] font-mono text-slate-600 dark:text-slate-400 shrink-0 overflow-x-auto whitespace-nowrap">
-        <span>Veh: <strong className="text-slate-900 dark:text-slate-200">{stats.active_vehicles ?? '—'}</strong></span>
+      {/* Mobile Telemetry Strip */}
+      <div className="lg:hidden flex items-center justify-between gap-3 px-3 py-1.5 bg-slate-100/80 dark:bg-cyber-card/80 border-b border-slate-200 dark:border-cyber-border text-xs text-slate-600 dark:text-slate-400 shrink-0 overflow-x-auto whitespace-nowrap tabular-nums">
+        <span>Vehicles: <strong className="text-slate-900 dark:text-slate-200">{stats.active_vehicles ?? '—'}</strong></span>
         <span>Load: <strong className="text-slate-900 dark:text-slate-200">{stats.avg_congestion_pct ?? '—'}%</strong></span>
-        <span>Spd: <strong className="text-slate-900 dark:text-slate-200">{stats.avg_speed_kmh ?? '—'} km/h</strong></span>
-        {stats.green_wave_active && <span className="text-emerald-700 dark:text-success">● Green Wave</span>}
-        {(stats.active_incidents ?? 0) > 0 && <span className="text-amber-700 dark:text-warn">⚠ {stats.active_incidents} Inc</span>}
+        <span>Speed: <strong className="text-slate-900 dark:text-slate-200">{stats.avg_speed_kmh ?? '—'} km/h</strong></span>
+        {stats.green_wave_active && <span className="text-emerald-700 dark:text-success font-medium">● Green Wave</span>}
+        {(stats.active_incidents ?? 0) > 0 && <span className="text-amber-700 dark:text-warn font-medium">⚠ {stats.active_incidents}</span>}
       </div>
 
       {/* Main Middle Area */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Desktop Left Sidebar */}
         <aside className="hidden sm:flex w-56 bg-white dark:bg-cyber-card border-r border-slate-200 dark:border-cyber-border shrink-0 flex-col py-3">
           {navItems.map(({ path, label, Icon, end }) => (
             <NavLink
@@ -228,7 +226,7 @@ function PortalShell({ mode, navItems, stats, theme, setTheme, accountLabel, pro
               className={({ isActive }) =>
                 `flex items-center gap-3 px-4 py-2.5 text-sm transition-colors border-l-2 ${
                   isActive
-                    ? 'bg-cyan-50 dark:bg-cyber-elevated text-cyan-700 dark:text-accent border-cyan-600 dark:border-accent font-medium'
+                    ? 'bg-cyan-50 dark:bg-cyber-elevated text-cyan-700 dark:text-accent border-cyan-600 dark:border-accent font-semibold'
                     : 'border-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-cyber-elevated/60 hover:text-slate-900 dark:hover:text-slate-200'
                 }`
               }
@@ -236,22 +234,19 @@ function PortalShell({ mode, navItems, stats, theme, setTheme, accountLabel, pro
               <Icon className="w-4 h-4 shrink-0" />
               <span>{label}</span>
               {isOp && path === '/operator/sos-queue' && activeSosCount > 0 && (
-                <span className="ml-auto px-1.5 py-0.5 rounded bg-danger/15 text-danger font-mono text-[10px] font-semibold">
+                <span className="ml-auto px-1.5 py-0.5 rounded bg-danger/15 text-danger text-[10px] font-semibold tabular-nums">
                   {activeSosCount}
                 </span>
               )}
             </NavLink>
           ))}
 
-          <div className="mt-auto px-4 pt-3 border-t border-slate-200 dark:border-cyber-border space-y-2">
-            <button
-              onClick={() => setProfileOpen(true)}
-              className="w-full text-left group"
-            >
-              <div className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate group-hover:text-accent transition">
+          <div className="mt-auto px-4 pt-3 border-t border-slate-200 dark:border-cyber-border">
+            <button onClick={() => setProfileOpen(true)} className="w-full text-left group">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate group-hover:text-accent transition">
                 {accountLabel}
               </div>
-              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-500">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {isOp ? 'Control Operator' : profile?.city || 'Citizen Account'}
               </div>
             </button>
@@ -261,8 +256,11 @@ function PortalShell({ mode, navItems, stats, theme, setTheme, accountLabel, pro
         <main className="flex-1 overflow-auto bg-slate-50 dark:bg-cyber-bg">{children}</main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (Full labels + thumb-friendly) */}
-      <nav className="sm:hidden grid border-t border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card shrink-0" style={{ gridTemplateColumns: `repeat(${navItems.length + 1}, minmax(0, 1fr))` }}>
+      {/* Mobile Bottom Navigation */}
+      <nav
+        className="sm:hidden grid border-t border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card shrink-0"
+        style={{ gridTemplateColumns: `repeat(${navItems.length + 1}, minmax(0, 1fr))` }}
+      >
         {navItems.map(({ path, shortLabel, Icon, end }) => (
           <NavLink
             key={path}
@@ -311,8 +309,8 @@ function OperatorApp({ stats, theme, setTheme }) {
   const { operator, operatorLoading, operatorLogout } = useAuth()
   if (operatorLoading) {
     return (
-      <div className="h-[100dvh] w-screen flex items-center justify-center bg-slate-50 dark:bg-cyber-bg font-mono text-sm text-slate-400">
-        Verifying operator session…
+      <div className="h-[100dvh] w-screen flex items-center justify-center bg-slate-50 dark:bg-cyber-bg text-sm text-slate-400">
+        Verifying session…
       </div>
     )
   }
@@ -344,7 +342,7 @@ function CitizenApp({ stats, theme, setTheme }) {
   const { user, profile, loading, signOut } = useAuth()
   if (loading) {
     return (
-      <div className="h-[100dvh] w-screen flex items-center justify-center bg-slate-50 dark:bg-cyber-bg font-mono text-sm text-slate-400">
+      <div className="h-[100dvh] w-screen flex items-center justify-center bg-slate-50 dark:bg-cyber-bg text-sm text-slate-400">
         Loading UrbanShield…
       </div>
     )

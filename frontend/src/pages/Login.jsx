@@ -32,18 +32,16 @@ function calculateAge(dobStr) {
 
 export default function Login() {
   const { sendCitizenOtp, citizenSignup, citizenLogin } = useAuth()
-  const [tab, setTab] = useState('signin') // 'signin' | 'signup'
+  const [tab, setTab] = useState('signin')
   const [err, setErr] = useState('')
-  const [otpInfo, setOtpInfo] = useState(null) // { message, demo_otp }
+  const [otpInfo, setOtpInfo] = useState(null)
   const [otpLoading, setOtpLoading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [showPass, setShowPass] = useState(false)
 
-  // Sign In state
   const [loginPhone, setLoginPhone] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
 
-  // Sign Up state
   const [form, setForm] = useState({
     displayName: '',
     email: '',
@@ -81,7 +79,7 @@ export default function Login() {
       const res = await sendCitizenOtp(email)
       setOtpInfo(res)
     } catch (ex) {
-      setErr(ex?.message || 'Failed to send OTP')
+      setErr(ex?.message || 'Failed to send verification code')
     } finally {
       setOtpLoading(false)
     }
@@ -157,30 +155,26 @@ export default function Login() {
         <div className="w-full h-full opacity-90">
           <Globe3DDemo />
         </div>
-        <div className="absolute right-0 top-0 bottom-0 w-px z-20 bg-gradient-to-b from-transparent via-slate-300 dark:via-cyber-border to-transparent" />
-        <div className="absolute bottom-6 left-6 z-20 text-slate-500 dark:text-slate-400 text-xs font-mono tracking-wide">
-          UrbanShield · Smart Traffic &amp; Citizen Safety
-        </div>
+        <div className="absolute right-0 top-0 bottom-0 w-px z-20 bg-slate-200 dark:bg-cyber-border" />
       </div>
 
       {/* Right: Auth Card */}
-      <div className="flex-1 flex flex-col justify-center items-center p-6 lg:p-10 max-w-xl mx-auto overflow-y-auto">
+      <div className="flex-1 flex flex-col justify-center items-center p-4 sm:p-8 max-w-xl mx-auto overflow-y-auto">
         <div className="w-full bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border rounded-2xl p-6 sm:p-8 shadow-xl">
           <div className="flex items-center gap-3.5 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-cyber-elevated border border-slate-200 dark:border-accent/30 flex items-center justify-center text-cyan-700 dark:text-accent">
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyber-elevated border border-cyan-200 dark:border-cyan-500/30 flex items-center justify-center text-cyan-600 dark:text-accent">
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                 UrbanShield
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Citizen Traffic &amp; Safety Portal
+                Smart Traffic &amp; Citizen Safety
               </p>
             </div>
           </div>
 
-          {/* Sign In / Sign Up Tabs */}
           <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border mb-6 text-xs font-medium">
             <button
               type="button"
@@ -190,7 +184,7 @@ export default function Login() {
               }}
               className={`py-2 rounded-lg transition ${
                 tab === 'signin'
-                  ? 'bg-white dark:bg-cyber-elevated text-slate-900 dark:text-accent shadow-sm font-semibold'
+                  ? 'bg-white dark:bg-cyber-elevated text-slate-900 dark:text-white shadow-sm font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
@@ -204,7 +198,7 @@ export default function Login() {
               }}
               className={`py-2 rounded-lg transition ${
                 tab === 'signup'
-                  ? 'bg-white dark:bg-cyber-elevated text-slate-900 dark:text-accent shadow-sm font-semibold'
+                  ? 'bg-white dark:bg-cyber-elevated text-slate-900 dark:text-white shadow-sm font-semibold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
@@ -215,7 +209,7 @@ export default function Login() {
           {tab === 'signin' ? (
             <form onSubmit={handleSignIn} noValidate className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                   Mobile Number
                 </label>
                 <div className="relative">
@@ -226,13 +220,13 @@ export default function Login() {
                     value={loginPhone}
                     onChange={(e) => setLoginPhone(e.target.value)}
                     placeholder="+91 98765 43210"
-                    className="input-base w-full pl-11 pr-4 py-2.5 font-mono"
+                    className="input-base w-full pl-11 pr-4 py-2.5"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                   Password
                 </label>
                 <div className="relative">
@@ -248,7 +242,7 @@ export default function Login() {
                   <button
                     type="button"
                     onClick={() => setShowPass((s) => !s)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
                     {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -258,7 +252,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white font-display font-medium text-sm transition disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-sm transition disabled:opacity-50"
               >
                 {loading ? 'Signing in…' : 'Sign In'}
               </button>
@@ -266,7 +260,7 @@ export default function Login() {
           ) : (
             <form onSubmit={handleSignUp} noValidate className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                   Full Name <span className="text-danger">*</span>
                 </label>
                 <div className="relative">
@@ -281,7 +275,7 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                   Email Address <span className="text-danger">*</span>
                 </label>
                 <div className="flex gap-2">
@@ -299,7 +293,7 @@ export default function Login() {
                     type="button"
                     onClick={handleSendOtp}
                     disabled={otpLoading}
-                    className="px-3 py-2 rounded-lg border border-cyan-600/40 dark:border-accent/40 bg-cyan-50 dark:bg-cyber-elevated text-cyan-700 dark:text-accent text-xs font-mono font-medium hover:bg-cyan-100 dark:hover:bg-cyber-border shrink-0 disabled:opacity-50"
+                    className="px-3.5 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition"
                   >
                     {otpLoading ? 'Sending…' : otpInfo ? 'Resend OTP' : 'Send OTP'}
                   </button>
@@ -307,19 +301,19 @@ export default function Login() {
               </div>
 
               {otpInfo && (
-                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-accent/30 text-xs space-y-1">
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border text-xs space-y-1">
                   <div className="text-slate-700 dark:text-slate-300">{otpInfo.message}</div>
                   {otpInfo.demo_otp && (
-                    <div className="font-mono text-cyan-700 dark:text-accent">
+                    <div className="text-cyan-700 dark:text-accent">
                       Verification Code: <strong>{otpInfo.demo_otp}</strong>
                     </div>
                   )}
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     Email OTP <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
@@ -330,12 +324,12 @@ export default function Login() {
                       value={form.otpCode}
                       onChange={(e) => updateForm('otpCode', e.target.value)}
                       placeholder="6-digit OTP"
-                      className="input-base w-full pl-11 pr-3 py-2 font-mono"
+                      className="input-base w-full pl-11 pr-3 py-2"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     Mobile Number <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
@@ -345,15 +339,15 @@ export default function Login() {
                       value={form.phone}
                       onChange={(e) => updateForm('phone', e.target.value)}
                       placeholder="+91 98765 43210"
-                      className="input-base w-full pl-11 pr-3 py-2 font-mono"
+                      className="input-base w-full pl-11 pr-3 py-2"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="col-span-2 sm:col-span-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     City <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
@@ -367,8 +361,8 @@ export default function Login() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    DOB <span className="text-danger">*</span>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Date of Birth <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
                     <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
@@ -382,8 +376,8 @@ export default function Login() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    Age (Auto)
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    Age
                   </label>
                   <div className="relative">
                     <Hash className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
@@ -399,7 +393,7 @@ export default function Login() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                   Address <span className="text-slate-400">(Optional)</span>
                 </label>
                 <div className="relative">
@@ -413,9 +407,9 @@ export default function Login() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     Set Password <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
@@ -430,7 +424,7 @@ export default function Login() {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
                     Confirm Password <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
@@ -449,7 +443,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white font-display font-medium text-sm transition disabled:opacity-50 mt-2"
+                className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-sm transition disabled:opacity-50 mt-2"
               >
                 {loading ? 'Creating Account…' : 'Verify & Create Account'}
               </button>
@@ -465,9 +459,9 @@ export default function Login() {
           <div className="mt-6 pt-4 border-t border-slate-200 dark:border-cyber-border text-center">
             <Link
               to="/operator/login"
-              className="text-xs font-mono text-slate-600 dark:text-slate-400 hover:text-cyan-700 dark:hover:text-accent underline underline-offset-4"
+              className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-cyan-600 dark:hover:text-accent underline underline-offset-4"
             >
-              Traffic Control Operator? Sign in to Command Center →
+              Traffic Control Operator? Sign in here →
             </Link>
           </div>
         </div>

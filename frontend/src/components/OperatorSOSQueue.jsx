@@ -64,36 +64,34 @@ export default function OperatorSOSQueue() {
     } catch (_) {}
   }
 
-  const statusColor = (status) => (status === 'active' ? '#ff3366' : status === 'responding' ? '#ffaa00' : '#00ff88')
+  const statusColor = (status) => (status === 'active' ? '#f43f5e' : status === 'responding' ? '#f59e0b' : '#10b981')
 
   return (
     <div className="h-full flex flex-col lg:flex-row">
-      {/* Left Queue Panel */}
       <aside className="w-full lg:w-[430px] shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card overflow-auto p-4 space-y-5">
-        {/* Citizen SOS Queue */}
         <div>
           <div className="flex items-center justify-between mb-2">
-            <h2 className="font-display font-semibold text-sm tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <h2 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2">
               <Siren className="w-4 h-4 text-danger" /> Incoming Citizen SOS
             </h2>
-            <span className="font-mono text-[11px] text-slate-500 dark:text-content/60">
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               {feed.sos_events.filter((s) => s.status !== 'resolved').length} open
             </span>
           </div>
 
           {feed.sos_events.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-content/60">No SOS alerts recorded.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">No SOS alerts recorded.</p>
           ) : (
             <div className="space-y-2 max-h-72 overflow-auto pr-1">
               {feed.sos_events.map((s) => (
                 <div
                   key={s.id}
                   onClick={() => setFocusCoord([s.lat, s.lng])}
-                  className="p-3 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border hover:border-accent/60 cursor-pointer transition space-y-2"
+                  className="p-3 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border hover:border-cyan-500/60 cursor-pointer transition space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-sm">{s.user_name} · <span className="font-mono text-xs">{s.blood_type}</span></span>
-                    <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                    <span className="font-medium text-sm">{s.user_name} · <span className="text-xs text-slate-500 dark:text-slate-400">{s.blood_type}</span></span>
+                    <span className={`px-2 py-0.5 rounded text-[11px] font-semibold capitalize ${
                       s.status === 'active'
                         ? 'bg-danger/20 text-danger'
                         : s.status === 'responding'
@@ -103,7 +101,7 @@ export default function OperatorSOSQueue() {
                       {s.status}
                     </span>
                   </div>
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-content/60">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                     {s.lat?.toFixed(4)}, {s.lng?.toFixed(4)} · {s.created_at?.slice(11, 19)}
                   </div>
                   {s.status !== 'resolved' && (
@@ -111,14 +109,14 @@ export default function OperatorSOSQueue() {
                       {s.status === 'active' && (
                         <button
                           onClick={() => handleSosAction(s.id, 'responding')}
-                          className="flex-1 py-1.5 px-2 rounded bg-warn/20 border border-warn/40 text-amber-800 dark:text-warn text-xs font-mono font-medium hover:bg-warn/30"
+                          className="flex-1 py-1.5 px-2 rounded bg-warn/20 border border-warn/40 text-amber-800 dark:text-warn text-xs font-medium hover:bg-warn/30"
                         >
                           Dispatch Unit
                         </button>
                       )}
                       <button
                         onClick={() => handleSosAction(s.id, 'resolved')}
-                        className="flex-1 py-1.5 px-2 rounded bg-success/20 border border-success/40 text-emerald-800 dark:text-success text-xs font-mono font-medium hover:bg-success/30 flex items-center justify-center gap-1"
+                        className="flex-1 py-1.5 px-2 rounded bg-success/20 border border-success/40 text-emerald-800 dark:text-success text-xs font-medium hover:bg-success/30 flex items-center justify-center gap-1"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" /> Resolve
                       </button>
@@ -130,34 +128,33 @@ export default function OperatorSOSQueue() {
           )}
         </div>
 
-        {/* Citizen Hazard Reports */}
         <div>
-          <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent flex items-center gap-2 mb-2">
+          <h2 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2 mb-2">
             <AlertTriangle className="w-4 h-4 text-warn" /> Citizen Hazard Reports
           </h2>
           {feed.pending_hazards.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-content/60">No pending citizen reports.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">No pending citizen reports.</p>
           ) : (
             <div className="space-y-2">
               {feed.pending_hazards.map((h) => (
                 <div key={h.id} className="p-3 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-warn/40 space-y-2 text-xs">
                   <div className="flex justify-between font-medium">
                     <span>{h.segment_name}</span>
-                    <span className="font-mono uppercase text-warn">{h.kind}</span>
+                    <span className="capitalize text-warn">{h.kind}</span>
                   </div>
-                  <div className="text-slate-600 dark:text-content/70">
+                  <div className="text-slate-600 dark:text-slate-300">
                     {h.description} (by {h.reported_by || 'Citizen'})
                   </div>
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleHazardAction(h.id, true)}
-                      className="flex-1 py-1.5 px-2 rounded bg-accent/20 border border-accent/50 text-slate-900 dark:text-accent font-mono flex items-center justify-center gap-1 hover:bg-accent/30"
+                      className="flex-1 py-1.5 px-2 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-medium flex items-center justify-center gap-1"
                     >
                       <ShieldCheck className="w-3.5 h-3.5" /> Activate on Map
                     </button>
                     <button
                       onClick={() => handleHazardAction(h.id, false)}
-                      className="py-1.5 px-2.5 rounded bg-slate-200 dark:bg-cyber-border/50 text-slate-700 dark:text-content/70 hover:bg-danger/20 hover:text-danger"
+                      className="py-1.5 px-2.5 rounded bg-slate-200 dark:bg-cyber-border/50 text-slate-700 dark:text-slate-300 hover:bg-danger/20 hover:text-danger"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -168,13 +165,12 @@ export default function OperatorSOSQueue() {
           )}
         </div>
 
-        {/* Route Deviation Alerts */}
         <div>
-          <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent flex items-center gap-2 mb-2">
+          <h2 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2 mb-2">
             <Navigation className="w-4 h-4 text-cyber-purple" /> Safe Travel Deviations
           </h2>
           {feed.deviations.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-content/60">No route deviations detected.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">No route deviations detected.</p>
           ) : (
             <div className="space-y-1.5 max-h-48 overflow-auto pr-1">
               {feed.deviations.map((d) => (
@@ -184,7 +180,7 @@ export default function OperatorSOSQueue() {
                   className="p-2.5 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border hover:border-cyber-purple/60 cursor-pointer text-xs"
                 >
                   <div className="font-medium">{d.user_name} — off route</div>
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-content/60 truncate">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
                     {d.lat?.toFixed(4)}, {d.lng?.toFixed(4)} · {d.expected_route}
                   </div>
                 </div>
@@ -194,8 +190,7 @@ export default function OperatorSOSQueue() {
         </div>
       </aside>
 
-      {/* Map */}
-      <div className="flex-1 min-h-[360px]">
+      <div className="flex-1 min-h-[300px]">
         <MapContainer center={BANGALORE_CENTER} zoom={12} className="h-full w-full" scrollWheelZoom>
           <MapTileLayer />
           <FocusPoint center={focusCoord} />

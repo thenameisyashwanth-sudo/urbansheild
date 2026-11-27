@@ -48,8 +48,8 @@ function TrendChart({ series }) {
     <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36 overflow-visible">
       <defs>
         <linearGradient id="congGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#00f0ff" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#00f0ff" stopOpacity="0.02" />
+          <stop offset="0%" stopColor="#22d3ee" stopOpacity="0.32" />
+          <stop offset="100%" stopColor="#22d3ee" stopOpacity="0.02" />
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75, 1].map((g) => {
@@ -64,9 +64,9 @@ function TrendChart({ series }) {
         )
       })}
       <path d={areaPath} fill="url(#congGrad)" />
-      <path d={linePath} fill="none" stroke="#00f0ff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={linePath} fill="none" stroke="#22d3ee" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
       {points.map((p, idx) => (
-        <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#00f0ff">
+        <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#22d3ee">
           <title>{`${p.time}: ${p.congestion_pct}% congestion, ${p.avg_speed_kmh} km/h`}</title>
         </circle>
       ))}
@@ -109,11 +109,11 @@ export default function CityPlanner() {
     <div className="h-full flex flex-col">
       <div className="p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card flex flex-wrap items-center gap-4">
         <div>
-          <h1 className="text-lg font-display font-semibold tracking-tight text-slate-900 dark:text-slate-100">Traffic Analytics &amp; Planning</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Avg Congestion: <strong className="font-mono text-slate-700 dark:text-slate-200">{summary.avg_congestion_pct ?? '—'}%</strong> · Avg Speed:{' '}
-            <strong className="font-mono text-slate-700 dark:text-slate-200">{summary.avg_speed_kmh ?? '—'} km/h</strong> · Ambulance Avg ETA:{' '}
-            <strong className="font-mono text-slate-700 dark:text-slate-200">{summary.avg_ambulance_eta_min ?? 0}m</strong>
+          <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">Traffic Analytics &amp; Planning</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+            Avg Congestion: <strong className="text-slate-700 dark:text-slate-200">{summary.avg_congestion_pct ?? '—'}%</strong> · Avg Speed:{' '}
+            <strong className="text-slate-700 dark:text-slate-200">{summary.avg_speed_kmh ?? '—'} km/h</strong> · Ambulance Avg ETA:{' '}
+            <strong className="text-slate-700 dark:text-slate-200">{summary.avg_ambulance_eta_min ?? 0}m</strong>
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-3">
@@ -122,7 +122,7 @@ export default function CityPlanner() {
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
           </select>
-          <label className="flex items-center gap-2 text-xs font-mono">
+          <label className="flex items-center gap-2 text-xs font-medium">
             Budget (₹L):
             <input
               type="number"
@@ -139,12 +139,12 @@ export default function CityPlanner() {
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 overflow-auto">
         <div className="lg:col-span-7 flex flex-col gap-4 min-h-0">
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">Congestion Time-Series</h2>
+            <h2 className="font-semibold text-sm text-slate-900 dark:text-white mb-2">Congestion Time-Series</h2>
             <TrendChart series={timeSeries} />
           </div>
 
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">Vehicle Fleet Distribution</h2>
+            <h2 className="font-semibold text-sm text-slate-900 dark:text-white mb-2">Vehicle Fleet Distribution</h2>
             <div className="flex h-2.5 rounded-full overflow-hidden bg-slate-200 dark:bg-cyber-bg mb-2">
               {[
                 { key: 'bike', color: '#22c55e' },
@@ -152,7 +152,7 @@ export default function CityPlanner() {
                 { key: 'auto', color: '#eab308' },
                 { key: 'truck', color: '#a855f7' },
                 { key: 'bus', color: '#ef4444' },
-                { key: 'ambulance', color: '#ff3366' },
+                { key: 'ambulance', color: '#f43f5e' },
               ].map((item) => (
                 <div
                   key={item.key}
@@ -161,7 +161,7 @@ export default function CityPlanner() {
                 />
               ))}
             </div>
-            <div className="flex flex-wrap gap-3 text-[11px] font-mono text-slate-600 dark:text-content/75">
+            <div className="flex flex-wrap gap-3 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
               {Object.entries(vehicleMix).map(([k, v]) => (
                 <span key={k} className="capitalize">{k}: <strong>{v}</strong></span>
               ))}
@@ -180,8 +180,8 @@ export default function CityPlanner() {
                     center={[z.lat, z.lng]}
                     radius={isTopGap ? 13 : 8}
                     pathOptions={{
-                      color: isTopGap ? '#ff3366' : '#00f0ff',
-                      fillColor: isTopGap ? '#ff3366' : '#00f0ff',
+                      color: isTopGap ? '#f43f5e' : '#22d3ee',
+                      fillColor: isTopGap ? '#f43f5e' : '#22d3ee',
                       fillOpacity: isTopGap ? 0.6 : 0.35,
                       weight: 2,
                     }}
@@ -203,32 +203,32 @@ export default function CityPlanner() {
 
         <div className="lg:col-span-5 flex flex-col gap-4">
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-3">Corridor Gap Recommendations</h2>
+            <h2 className="font-semibold text-sm text-slate-900 dark:text-white mb-3">Corridor Gap Recommendations</h2>
             <ul className="space-y-2.5 text-xs">
               {corridors.slice(0, 5).map((z, i) => (
                 <li key={z.segment_id} className="p-2.5 bg-slate-50 dark:bg-cyber-bg rounded-lg border border-slate-200 dark:border-cyber-border space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold">#{i + 1} {z.zone_id}</span>
-                    <span className="font-mono px-1.5 py-0.5 rounded bg-danger/15 text-danger text-[10px]">
+                    <span className="px-1.5 py-0.5 rounded bg-danger/15 text-danger text-[11px] font-medium tabular-nums">
                       Gap {z.gap_score}
                     </span>
                   </div>
-                  <p className="text-slate-600 dark:text-content/75 leading-relaxed">{z.recommendation}</p>
+                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{z.recommendation}</p>
                 </li>
               ))}
             </ul>
           </div>
 
           <div className="p-4 rounded-xl bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border">
-            <h2 className="font-mono font-semibold text-sm text-slate-900 dark:text-accent mb-2">
+            <h2 className="font-semibold text-sm text-slate-900 dark:text-white mb-2">
               Budget Allocation (₹ {budgetLakhs}L)
             </h2>
             {allocation?.allocation?.length > 0 && (
               <div className="space-y-2 mb-4">
                 {allocation.allocation.map((a, i) => (
-                  <div key={i} className="flex justify-between text-xs p-2 rounded bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border">
+                  <div key={i} className="flex justify-between text-xs p-2 rounded bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border tabular-nums">
                     <span>{a.intervention} × {a.count}</span>
-                    <span className="font-mono font-semibold text-slate-900 dark:text-accent">₹{a.cost}L</span>
+                    <span className="font-semibold text-slate-900 dark:text-accent">₹{a.cost}L</span>
                   </div>
                 ))}
               </div>
@@ -236,13 +236,13 @@ export default function CityPlanner() {
             <div className="space-y-2">
               {allocation?.interventions?.map((int) => (
                 <div key={int.id} className="space-y-1 text-xs">
-                  <div className="flex justify-between text-slate-600 dark:text-content/75">
+                  <div className="flex justify-between text-slate-600 dark:text-slate-300 tabular-nums">
                     <span>{int.name}</span>
-                    <span className="font-mono">₹{int.cost_lakhs}L · {int.impact}</span>
+                    <span>₹{int.cost_lakhs}L · {int.impact}</span>
                   </div>
                   <div className="h-1.5 rounded-full bg-slate-200 dark:bg-cyber-bg overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-accent/70"
+                      className="h-full rounded-full bg-cyan-500/75"
                       style={{ width: `${Math.min(100, (int.cost_lakhs / 15) * 100)}%` }}
                     />
                   </div>

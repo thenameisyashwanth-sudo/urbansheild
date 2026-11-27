@@ -15,7 +15,7 @@ export default function SilentSOS() {
 
   const [holding, setHolding] = useState(false)
   const [progress, setProgress] = useState(0)
-  const [phase, setPhase] = useState('idle') // idle | countdown | sending | sent
+  const [phase, setPhase] = useState('idle')
   const [delivery, setDelivery] = useState(null)
   const [address, setAddress] = useState('')
   const [sosHistory, setSosHistory] = useState([])
@@ -114,19 +114,21 @@ export default function SilentSOS() {
     }
   }
 
-  const statusColor = (status) => (status === 'active' ? '#ff3366' : status === 'responding' ? '#ffaa00' : '#00ff88')
+  const statusColor = (status) => (status === 'active' ? '#f43f5e' : status === 'responding' ? '#f59e0b' : '#10b981')
   const latestSos = sosHistory[0]
 
   return (
     <div className="h-full flex flex-col md:flex-row overflow-y-auto md:overflow-hidden">
       <div className="p-4 md:w-96 shrink-0 bg-white dark:bg-cyber-card border-b md:border-b-0 md:border-r border-slate-200 dark:border-cyber-border md:overflow-auto space-y-4">
         <div>
-          <h1 className="text-lg font-display font-semibold tracking-tight text-slate-900 dark:text-slate-100">Silent SOS</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Account: <span className="font-medium text-slate-700 dark:text-slate-200">{displayName}</span></p>
+          <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">Silent SOS</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Account: <span className="font-medium text-slate-700 dark:text-slate-200">{displayName}</span>
+          </p>
         </div>
 
         <div className="space-y-2">
-          <p className="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-content/60">Trusted Contact &amp; Blood Type</p>
+          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Trusted Contact &amp; Blood Type</p>
           <input
             type="text"
             placeholder="Contact name"
@@ -162,38 +164,38 @@ export default function SilentSOS() {
             onTouchStart={handlePressStart}
             onTouchEnd={handlePressEnd}
             onTouchCancel={handlePressEnd}
-            className="w-32 h-32 rounded-full bg-danger hover:opacity-90 text-white font-mono font-bold text-2xl flex items-center justify-center select-none touch-manipulation active:scale-95 transition-transform shadow-[0_0_28px_rgba(255,51,102,0.55)]"
+            className="w-32 h-32 rounded-full bg-danger hover:opacity-90 text-white font-bold text-2xl flex items-center justify-center select-none touch-manipulation active:scale-95 transition-transform shadow-lg"
           >
             SOS
           </button>
-          <p className="text-xs text-slate-500 dark:text-content/60">Hold 3 seconds to dispatch live SOS to Control Room.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 text-center">Hold for 3 seconds to send live SOS to Control Room.</p>
 
           {holding && (
             <div className="w-full max-w-[220px] h-2 bg-slate-200 dark:bg-cyber-bg rounded-full overflow-hidden">
-              <div className="h-full bg-accent transition-all duration-50" style={{ width: `${progress}%` }} />
+              <div className="h-full bg-cyan-500 transition-all duration-50" style={{ width: `${progress}%` }} />
             </div>
           )}
 
           {phase === 'countdown' && (
             <div className="text-center p-3 rounded-lg bg-warn/10 border border-warn/40 w-full">
-              <p className="text-sm font-mono text-amber-800 dark:text-warn">Triggering SOS in 5s…</p>
-              <button onClick={cancelCountdown} className="mt-1.5 text-xs font-mono text-accent underline">
+              <p className="text-sm font-medium text-amber-800 dark:text-warn">Sending SOS in 5 seconds…</p>
+              <button onClick={cancelCountdown} className="mt-1.5 text-xs font-medium text-cyan-600 dark:text-accent underline">
                 Cancel Alert
               </button>
             </div>
           )}
 
           {phase === 'sending' && (
-            <div className="text-xs font-mono text-accent animate-pulse">Transmitting GPS to Control Room…</div>
+            <div className="text-xs text-cyan-600 dark:text-accent animate-pulse">Sending GPS location to Control Room…</div>
           )}
 
           {phase === 'sent' && delivery && (
             <div className="w-full space-y-2 p-3 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border text-xs">
-              <div className="font-mono font-semibold text-emerald-700 dark:text-success">SOS Alert Recorded</div>
-              <div className="space-y-1 font-mono">
+              <div className="font-semibold text-emerald-700 dark:text-success">SOS Alert Recorded</div>
+              <div className="space-y-1">
                 <div className="text-emerald-700 dark:text-success">✓ Control Room Queue: Delivered Live</div>
                 <div>{delivery.emergency_112_logged ? '✓ 112 Log: Recorded' : '— 112 Log: Skipped'}</div>
-                <div className={delivery.whatsapp_sent ? 'text-emerald-700 dark:text-success' : 'text-slate-500 dark:text-content/60'}>
+                <div className={delivery.whatsapp_sent ? 'text-emerald-700 dark:text-success' : 'text-slate-500 dark:text-slate-400'}>
                   {delivery.whatsapp_sent
                     ? '✓ WhatsApp: Sent via Twilio'
                     : delivery.whatsapp_mode === 'no_phone'
@@ -210,35 +212,34 @@ export default function SilentSOS() {
           )}
         </div>
 
-        {/* Live Response Status Tracker */}
         {latestSos && (
           <div className="p-3 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border space-y-1.5">
-            <div className="text-[11px] font-mono uppercase text-slate-500 dark:text-content/60">Latest Alert Status</div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-mono">{latestSos.created_at?.slice(11, 19)}</span>
-              <span className={`px-2 py-0.5 rounded font-mono font-bold uppercase text-[10px] ${
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Latest Alert Status</div>
+            <div className="flex items-center justify-between text-xs tabular-nums">
+              <span>{latestSos.created_at?.slice(11, 19)}</span>
+              <span className={`px-2 py-0.5 rounded font-semibold uppercase text-[11px] ${
                 latestSos.status === 'active'
                   ? 'bg-danger/20 text-danger'
                   : latestSos.status === 'responding'
                   ? 'bg-warn/20 text-warn'
                   : 'bg-success/20 text-success'
               }`}>
-                {latestSos.status === 'responding' ? 'UNIT DISPATCHED' : latestSos.status}
+                {latestSos.status === 'responding' ? 'Unit Dispatched' : latestSos.status}
               </span>
             </div>
           </div>
         )}
 
         <div>
-          <h3 className="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-content/60 mb-2">My SOS History</h3>
+          <h3 className="text-xs font-semibold text-slate-600 dark:text-slate-300 mb-2">My SOS History</h3>
           {sosHistory.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-content/60">No SOS alerts triggered on your account.</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">No SOS alerts triggered on your account.</p>
           ) : (
             <div className="space-y-1.5 max-h-40 overflow-auto">
               {sosHistory.slice(0, 8).map((e) => (
-                <div key={e.id} className="p-2 rounded bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border text-xs flex justify-between font-mono">
+                <div key={e.id} className="p-2 rounded bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border text-xs flex justify-between tabular-nums">
                   <span>{e.lat?.toFixed(3)}, {e.lng?.toFixed(3)}</span>
-                  <span className="uppercase">{e.status}</span>
+                  <span className="capitalize font-medium">{e.status}</span>
                 </div>
               ))}
             </div>

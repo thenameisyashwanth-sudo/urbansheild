@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,7 +6,7 @@
 
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background: #f8fafc;
@@ -15,7 +15,7 @@ body {
 }
 
 html.dark body {
-  background: #080b10;
+  background: #0b0e14;
   color: #e2e8f0;
 }
 
@@ -25,14 +25,14 @@ html.dark ::-webkit-scrollbar {
   height: 6px;
 }
 html.dark ::-webkit-scrollbar-track {
-  background: #080b10;
+  background: #0b0e14;
 }
 html.dark ::-webkit-scrollbar-thumb {
-  background: #1e2736;
+  background: #222b3d;
   border-radius: 999px;
 }
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #2c394f;
+  background: #33415c;
 }
 
 @layer components {
@@ -44,7 +44,7 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 
   html.dark .input-base {
     @apply bg-cyber-elevated border-cyber-border text-slate-100 placeholder:text-slate-500;
-    @apply focus:border-accent/60 focus:ring-1 focus:ring-accent/25;
+    @apply focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500/30;
   }
 
   select.input-base {
@@ -53,32 +53,32 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 }
 
 .leaflet-container {
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
 }
 
 html.dark .leaflet-container {
-  background: #080b10;
+  background: #0b0e14;
 }
 
 html.dark .leaflet-tile-pane {
-  filter: invert(94%) hue-rotate(180deg) brightness(80%) contrast(88%) saturate(60%);
+  filter: invert(93%) hue-rotate(180deg) brightness(82%) contrast(88%) saturate(65%);
 }
 
 html.dark .leaflet-popup-content-wrapper,
 html.dark .leaflet-popup-tip {
-  background: #0e131b;
+  background: #111622;
   color: #e2e8f0;
-  border: 1px solid #1e2736;
+  border: 1px solid #222b3d;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
 }
 
 html.dark .leaflet-control-zoom a {
-  background: #0e131b;
+  background: #111622;
   color: #cbd5e1;
-  border-color: #1e2736;
+  border-color: #222b3d;
 }
 html.dark .leaflet-control-zoom a:hover {
-  background: #141b26;
+  background: #171e2e;
   color: #22d3ee;
 }
 
