@@ -1,13 +1,17 @@
 """
-Lightweight HMAC-SHA256 JWT auth for Traffic Control Operators.
-No external crypto dependencies required.
+HMAC-SHA256 JWT auth (Operators & Citizens), PBKDF2 password hashing,
+phone normalization, and Email OTP delivery via SMTP (with demo fallback when unconfigured).
 """
 import base64
 import hashlib
 import hmac
 import json
 import os
+import re
+import secrets
+import smtplib
 import time
+from email.message import EmailMessage
 from typing import Optional
 
 from fastapi import Header, HTTPException
@@ -15,7 +19,14 @@ from fastapi import Header, HTTPException
 OPERATOR_USERNAME = os.getenv("OPERATOR_USERNAME", "operator")
 OPERATOR_PASSWORD = os.getenv("OPERATOR_PASSWORD", "UrbanShield@2026")
 JWT_SECRET = os.getenv("JWT_SECRET", "urbanshield-dev-secret-change-in-prod")
-TOKEN_TTL_SECONDS = 60 * 60 * 12  # 12 hours
+TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days for sessions
+OP_TOKEN_TTL_SECONDS = 60 * 60 * 12
+
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+SMTP_FROM = os.getenv("SMTP_FROM", "") or SMTP_USER or "noreply@urbanshield.local"
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -27,21 +38,70 @@ def _b64url_decode(val: str) -> bytes:
     return base64.urlsafe_b64decode(val + pad)
 
 
-def verify_operator_credentials(username: str, password: str) -> bool:
-    return hmac.compare_digest(username.strip(), OPERATOR_USERNAME) and hmac.compare_digest(password, OPERATOR_PASSWORD)
+def normalize_phone(phone: str) -> str:
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) == 10:
+        return f"+91{digits}"
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    if digits:
+        return f"+{digits}"
+    return ""
 
 
-def create_operator_token(username: str) -> str:
-    header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    payload = _b64url_encode(
-        json.dumps({"sub": username, "role": "operator", "exp": int(time.time()) + TOKEN_TTL_SECONDS}).encode()
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+    return f"{salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        salt, expected_hex = stored.split("$", 1)
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120_000)
+        return hmac.compare_digest(dk.hex(), expected_hex)
+    except Exception:
+        return False
+
+
+def hash_otp(email: str, code: str) -> str:
+    return hmac.new(JWT_SECRET.encode(), f"{email.strip().lower()}:{code.strip()}".encode(), hashlib.sha256).hexdigest()
+
+
+def send_email_otp(to_email: str, code: str) -> tuple[bool, str]:
+    """Send 6-digit OTP via SMTP if configured; otherwise return fallback mode for dev/demo."""
+    if not (SMTP_HOST and SMTP_USER and SMTP_PASSWORD):
+        print(f"[OTP] SMTP not configured. Verification code for {to_email}: {code}")
+        return False, "demo_fallback"
+
+    msg = EmailMessage()
+    msg["Subject"] = "UrbanShield — Email Verification Code"
+    msg["From"] = SMTP_FROM
+    msg["To"] = to_email
+    msg.set_content(
+        f"Your UrbanShield verification code is: {code}\n\n"
+        "This code expires in 10 minutes. Do not share it with anyone."
     )
+    try:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.send_message(msg)
+        return True, "smtp_sent"
+    except Exception as exc:
+        print(f"[OTP] SMTP send failed for {to_email}: {exc}")
+        return False, "smtp_failed"
+
+
+def _create_token(claims: dict) -> str:
+    header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
+    payload = _b64url_encode(json.dumps(claims).encode())
     signing_input = f"{header}.{payload}".encode()
     sig = hmac.new(JWT_SECRET.encode(), signing_input, hashlib.sha256).digest()
     return f"{header}.{payload}.{_b64url_encode(sig)}"
 
 
-def decode_operator_token(token: str) -> Optional[dict]:
+def _decode_token(token: str) -> Optional[dict]:
     try:
         parts = token.split(".")
         if len(parts) != 3:
@@ -52,11 +112,27 @@ def decode_operator_token(token: str) -> Optional[dict]:
         if not hmac.compare_digest(_b64url_encode(expected_sig), sig_b64):
             return None
         payload = json.loads(_b64url_decode(payload_b64).decode())
-        if payload.get("exp", 0) < time.time() or payload.get("role") != "operator":
+        if payload.get("exp", 0) < time.time():
             return None
         return payload
     except Exception:
         return None
+
+
+# ---------- Operator ----------
+def verify_operator_credentials(username: str, password: str) -> bool:
+    return hmac.compare_digest(username.strip(), OPERATOR_USERNAME) and hmac.compare_digest(password, OPERATOR_PASSWORD)
+
+
+def create_operator_token(username: str) -> str:
+    return _create_token({"sub": username, "role": "operator", "exp": int(time.time()) + OP_TOKEN_TTL_SECONDS})
+
+
+def decode_operator_token(token: str) -> Optional[dict]:
+    payload = _decode_token(token)
+    if not payload or payload.get("role") != "operator":
+        return None
+    return payload
 
 
 def get_optional_operator(authorization: Optional[str] = Header(default=None)) -> Optional[dict]:
@@ -69,4 +145,25 @@ def require_operator(authorization: Optional[str] = Header(default=None)) -> dic
     claims = get_optional_operator(authorization)
     if not claims:
         raise HTTPException(status_code=401, detail="Operator authentication required")
+    return claims
+
+
+# ---------- Citizen ----------
+def create_citizen_token(uid: str, phone: str) -> str:
+    return _create_token({"sub": uid, "phone": phone, "role": "citizen", "exp": int(time.time()) + TOKEN_TTL_SECONDS})
+
+
+def decode_citizen_token(token: str) -> Optional[dict]:
+    payload = _decode_token(token)
+    if not payload or payload.get("role") != "citizen":
+        return None
+    return payload
+
+
+def require_citizen(authorization: Optional[str] = Header(default=None)) -> dict:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Citizen authentication required")
+    claims = decode_citizen_token(authorization.split(" ", 1)[1].strip())
+    if not claims:
+        raise HTTPException(status_code=401, detail="Invalid or expired citizen session")
     return claims

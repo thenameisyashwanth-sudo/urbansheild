@@ -55,6 +55,33 @@ def _run_migrations():
         conn.close()
 
 
+# ---------- Citizens & Email OTP ----------
+class CitizenUser(Base):
+    __tablename__ = "citizen_users"
+    id = Column(Integer, primary_key=True, index=True)
+    uid = Column(String(64), unique=True, nullable=False, index=True)
+    phone = Column(String(32), unique=True, nullable=False, index=True)
+    email = Column(String(256), unique=True, nullable=False, index=True)
+    email_verified = Column(Boolean, default=True)
+    password_hash = Column(String(256), nullable=False)
+    display_name = Column(String(128), nullable=False)
+    city = Column(String(128), nullable=False)
+    dob = Column(String(32), nullable=False)
+    age = Column(Integer, nullable=True)
+    address = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class EmailOTP(Base):
+    __tablename__ = "email_otps"
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(256), nullable=False, index=True)
+    otp_hash = Column(String(128), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    used = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 # ---------- Traffic ----------
 class RoadSegment(Base):
     __tablename__ = "road_segments"

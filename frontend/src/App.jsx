@@ -182,13 +182,7 @@ function CitizenApp({ stats, theme, setTheme }) {
       </div>
     )
   }
-  const isProfileComplete = Boolean(
-    profile?.displayName?.trim() &&
-    profile?.city?.trim() &&
-    profile?.dob?.trim() &&
-    profile?.phone?.trim()
-  )
-  if (!user || !isProfileComplete) return <Login />
+  if (!user || !profile) return <Login />
 
   return (
     <PortalShell

@@ -1,9 +1,21 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Shield, User, MapPin, Calendar, Home, Phone, Hash } from 'lucide-react'
+import {
+  Shield,
+  User,
+  Mail,
+  KeyRound,
+  Lock,
+  MapPin,
+  Calendar,
+  Home,
+  Phone,
+  Hash,
+  Eye,
+  EyeOff,
+} from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import Globe3DDemo from '../components/ui/3d-globe-demo'
-import { StatefulButton } from '../components/ui/stateful-button'
 
 function calculateAge(dobStr) {
   if (!dobStr) return ''
@@ -19,97 +31,33 @@ function calculateAge(dobStr) {
 }
 
 export default function Login() {
-  const { user, profile, signInWithGoogle, saveProfile } = useAuth()
+  const { sendCitizenOtp, citizenSignup, citizenLogin } = useAuth()
+  const [tab, setTab] = useState('signin') // 'signin' | 'signup'
   const [err, setErr] = useState('')
+  const [otpInfo, setOtpInfo] = useState(null) // { message, demo_otp }
+  const [otpLoading, setOtpLoading] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [showPass, setShowPass] = useState(false)
+
+  // Sign In state
+  const [loginPhone, setLoginPhone] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+
+  // Sign Up state
   const [form, setForm] = useState({
     displayName: '',
+    email: '',
+    otpCode: '',
+    phone: '',
     city: '',
     dob: '',
-    address: '',
-    phone: '',
     age: '',
+    address: '',
+    password: '',
+    confirmPassword: '',
   })
 
   const todayIso = new Date().toISOString().split('T')[0]
-  const isProfileComplete = Boolean(
-    profile?.displayName?.trim() &&
-    profile?.city?.trim() &&
-    profile?.dob?.trim() &&
-    profile?.phone?.trim()
-  )
-
-  useEffect(() => {
-    if (!profile) return
-    setForm((prev) => ({
-      displayName: prev.displayName || profile.displayName || '',
-      city: prev.city || profile.city || '',
-      dob: prev.dob || profile.dob || '',
-      address: prev.address || profile.address || '',
-      phone: prev.phone || profile.phone || '',
-      age: profile.dob ? calculateAge(profile.dob) : prev.age,
-    }))
-  }, [profile])
-
-  const onGoogleLogin = async () => {
-    setErr('')
-    setLoading(true)
-    try {
-      await signInWithGoogle()
-    } catch (e) {
-      setErr(e?.message || 'Login failed')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const onProfileSubmit = async (e) => {
-    e.preventDefault()
-    setErr('')
-
-    const displayName = form.displayName.trim()
-    const city = form.city.trim()
-    const dob = form.dob.trim()
-    const phone = form.phone.trim()
-    const digitsOnly = phone.replace(/\D/g, '')
-    const computedAge = calculateAge(dob)
-
-    if (!displayName) {
-      setErr('Full Name is required.')
-      return
-    }
-    if (!city) {
-      setErr('City is required.')
-      return
-    }
-    if (!dob || computedAge === '' || computedAge < 5) {
-      setErr('Please enter a valid Date of Birth.')
-      return
-    }
-    if (digitsOnly.length < 10) {
-      setErr('Please enter a valid Phone Number (at least 10 digits).')
-      return
-    }
-
-    setLoading(true)
-    try {
-      await saveProfile({
-        displayName,
-        city,
-        dob,
-        address: form.address.trim(),
-        phone,
-        age: computedAge,
-        email: user?.email,
-        photoURL: user?.photoURL,
-        createdAt: Date.now(),
-      })
-    } catch (e) {
-      setErr(e?.message || 'Failed to save profile')
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const updateForm = (key, value) => {
     setForm((f) => {
@@ -120,6 +68,87 @@ export default function Login() {
     })
   }
 
+  const handleSendOtp = async () => {
+    setErr('')
+    setOtpInfo(null)
+    const email = form.email.trim()
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+      setErr('Enter a valid email address before requesting OTP.')
+      return
+    }
+    setOtpLoading(true)
+    try {
+      const res = await sendCitizenOtp(email)
+      setOtpInfo(res)
+    } catch (ex) {
+      setErr(ex?.message || 'Failed to send OTP')
+    } finally {
+      setOtpLoading(false)
+    }
+  }
+
+  const handleSignIn = async (e) => {
+    e.preventDefault()
+    setErr('')
+    const digits = loginPhone.replace(/\D/g, '')
+    if (digits.length < 10) {
+      setErr('Please enter your registered mobile number (at least 10 digits).')
+      return
+    }
+    if (!loginPassword) {
+      setErr('Password is required.')
+      return
+    }
+    setLoading(true)
+    try {
+      await citizenLogin(loginPhone, loginPassword)
+    } catch (ex) {
+      setErr(ex?.message || 'Sign in failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSignUp = async (e) => {
+    e.preventDefault()
+    setErr('')
+
+    const displayName = form.displayName.trim()
+    const email = form.email.trim()
+    const otpCode = form.otpCode.trim()
+    const phoneDigits = form.phone.replace(/\D/g, '')
+    const city = form.city.trim()
+    const computedAge = calculateAge(form.dob)
+
+    if (!displayName) return setErr('Full Name is required.')
+    if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return setErr('Valid Email Address is required.')
+    if (!otpCode || otpCode.length < 6) return setErr('Please send and enter the 6-digit Email OTP.')
+    if (phoneDigits.length < 10) return setErr('Valid Mobile Number (at least 10 digits) is required.')
+    if (!city) return setErr('City is required.')
+    if (!form.dob || computedAge === '' || computedAge < 5) return setErr('Please enter a valid Date of Birth.')
+    if (form.password.length < 6) return setErr('Password must be at least 6 characters.')
+    if (form.password !== form.confirmPassword) return setErr('Passwords do not match.')
+
+    setLoading(true)
+    try {
+      await citizenSignup({
+        display_name: displayName,
+        email,
+        otp_code: otpCode,
+        phone: form.phone.trim(),
+        city,
+        dob: form.dob,
+        age: computedAge,
+        address: form.address.trim(),
+        password: form.password,
+      })
+    } catch (ex) {
+      setErr(ex?.message || 'Sign up failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-cyber-bg text-slate-900 dark:text-content flex">
       {/* Left: 3D Globe */}
@@ -128,168 +157,290 @@ export default function Login() {
         <div className="w-full h-full opacity-90">
           <Globe3DDemo />
         </div>
-        {/* Hairline seam */}
         <div className="absolute right-0 top-0 bottom-0 w-px z-20 bg-gradient-to-b from-transparent via-slate-300 dark:via-cyber-border to-transparent" />
         <div className="absolute bottom-6 left-6 z-20 text-slate-500 dark:text-slate-400 text-xs font-mono tracking-wide">
-          UrbanShield · Smart Traffic &amp; Public Safety
+          UrbanShield · Smart Traffic &amp; Citizen Safety
         </div>
       </div>
 
-      {/* Right: Auth */}
-      <div className="flex-1 flex flex-col justify-center items-center p-6 lg:p-12 max-w-xl mx-auto">
-        <div className="w-full">
-          <div className="flex flex-col items-center gap-3 mb-9 text-center">
-            <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-cyber-card border border-slate-200 dark:border-accent/30 flex items-center justify-center text-cyan-700 dark:text-accent">
+      {/* Right: Auth Card */}
+      <div className="flex-1 flex flex-col justify-center items-center p-6 lg:p-10 max-w-xl mx-auto overflow-y-auto">
+        <div className="w-full bg-white dark:bg-cyber-card border border-slate-200 dark:border-cyber-border rounded-2xl p-6 sm:p-8 shadow-xl">
+          <div className="flex items-center gap-3.5 mb-6">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-cyber-elevated border border-slate-200 dark:border-accent/30 flex items-center justify-center text-cyan-700 dark:text-accent">
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-display text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
                 UrbanShield
               </h1>
-              <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
-                Smart Traffic &amp; Citizen Safety Portal
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Citizen Traffic &amp; Safety Portal
               </p>
             </div>
           </div>
 
-          {!user ? (
-            <>
-              <p className="text-slate-600 dark:text-content/80 mb-6">
-                Sign in to access traffic intelligence, SOS, emergency corridor, and safe travel features.
-              </p>
-              <StatefulButton
-                onClick={onGoogleLogin}
-                disabled={loading}
-                className="w-full justify-center bg-white text-slate-900 hover:bg-slate-50 border border-slate-200 shadow-sm hover:shadow-md"
-              >
-                <span className="flex items-center justify-center gap-3">
-                  <span className="flex items-center justify-center w-6 h-6 rounded-full bg-white">
-                    <svg className="w-5 h-5" viewBox="0 0 24 24">
-                      <path
-                        fill="#4285F4"
-                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                      />
-                    </svg>
-                  </span>
-                  <span>Sign in with Google</span>
-                </span>
-              </StatefulButton>
-            </>
-          ) : !isProfileComplete ? (
-            <form onSubmit={onProfileSubmit} noValidate className="space-y-4">
-              <div className="text-center mb-4">
-                <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Complete your profile</h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Fields marked with * are mandatory for emergency &amp; SOS services.</p>
+          {/* Sign In / Sign Up Tabs */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border mb-6 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('signin')
+                setErr('')
+              }}
+              className={`py-2 rounded-lg transition ${
+                tab === 'signin'
+                  ? 'bg-white dark:bg-cyber-elevated text-slate-900 dark:text-accent shadow-sm font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('signup')
+                setErr('')
+              }}
+              className={`py-2 rounded-lg transition ${
+                tab === 'signup'
+                  ? 'bg-white dark:bg-cyber-elevated text-slate-900 dark:text-accent shadow-sm font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              First-Time Sign Up
+            </button>
+          </div>
+
+          {tab === 'signin' ? (
+            <form onSubmit={handleSignIn} noValidate className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                  Mobile Number
+                </label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                  <input
+                    type="tel"
+                    autoComplete="tel"
+                    value={loginPhone}
+                    onChange={(e) => setLoginPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="input-base w-full pl-11 pr-4 py-2.5 font-mono"
+                  />
+                </div>
               </div>
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
-                    Full Name <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="input-base w-full pl-11 pr-10 py-2.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((s) => !s)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"
+                  >
+                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white font-display font-medium text-sm transition disabled:opacity-50"
+              >
+                {loading ? 'Signing in…' : 'Sign In'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleSignUp} noValidate className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Full Name <span className="text-danger">*</span>
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                  <input
+                    value={form.displayName}
+                    onChange={(e) => updateForm('displayName', e.target.value)}
+                    placeholder="Your full name"
+                    className="input-base w-full pl-11 pr-4 py-2"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Email Address <span className="text-danger">*</span>
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
                     <input
-                      required
-                      value={form.displayName}
-                      onChange={(e) => updateForm('displayName', e.target.value)}
-                      placeholder="Your full name"
-                      className="input-base w-full pl-11 pr-4 py-2.5"
+                      type="email"
+                      value={form.email}
+                      onChange={(e) => updateForm('email', e.target.value)}
+                      placeholder="you@example.com"
+                      className="input-base w-full pl-11 pr-3 py-2"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={handleSendOtp}
+                    disabled={otpLoading}
+                    className="px-3 py-2 rounded-lg border border-cyan-600/40 dark:border-accent/40 bg-cyan-50 dark:bg-cyber-elevated text-cyan-700 dark:text-accent text-xs font-mono font-medium hover:bg-cyan-100 dark:hover:bg-cyber-border shrink-0 disabled:opacity-50"
+                  >
+                    {otpLoading ? 'Sending…' : otpInfo ? 'Resend OTP' : 'Send OTP'}
+                  </button>
                 </div>
+              </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
-                    City <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <MapPin className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
-                    <input
-                      required
-                      value={form.city}
-                      onChange={(e) => updateForm('city', e.target.value)}
-                      placeholder="e.g. Bengaluru"
-                      className="input-base w-full pl-11 pr-4 py-2.5"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
-                      Date of Birth <span className="text-rose-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Calendar className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
-                      <input
-                        required
-                        type="date"
-                        max={todayIso}
-                        value={form.dob}
-                        onChange={(e) => updateForm('dob', e.target.value)}
-                        className="input-base w-full pl-11 pr-3 py-2.5"
-                      />
+              {otpInfo && (
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-accent/30 text-xs space-y-1">
+                  <div className="text-slate-700 dark:text-slate-300">{otpInfo.message}</div>
+                  {otpInfo.demo_otp && (
+                    <div className="font-mono text-cyan-700 dark:text-accent">
+                      Verification Code: <strong>{otpInfo.demo_otp}</strong>
                     </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
-                      Age (Auto)
-                    </label>
-                    <div className="relative">
-                      <Hash className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
-                      <input
-                        type="text"
-                        readOnly
-                        tabIndex={-1}
-                        value={form.age !== '' ? `${form.age} yrs` : ''}
-                        placeholder="Auto from DOB"
-                        className="input-base w-full pl-11 pr-4 py-2.5 opacity-80 cursor-not-allowed"
-                      />
-                    </div>
-                  </div>
+                  )}
                 </div>
+              )}
 
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
-                    Address <span className="text-xs text-slate-400 dark:text-content/40">(Optional)</span>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Email OTP <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
-                    <Home className="pointer-events-none absolute left-3.5 top-3 w-4 h-4 text-slate-400 dark:text-content/50" />
-                    <textarea
-                      value={form.address}
-                      onChange={(e) => updateForm('address', e.target.value)}
-                      placeholder="Street, area, PIN"
-                      rows={2}
-                      className="input-base w-full pl-11 pr-4 py-2.5 resize-none"
+                    <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={form.otpCode}
+                      onChange={(e) => updateForm('otpCode', e.target.value)}
+                      placeholder="6-digit OTP"
+                      className="input-base w-full pl-11 pr-3 py-2 font-mono"
                     />
                   </div>
                 </div>
-
                 <div>
-                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
-                    Phone Number <span className="text-rose-500">*</span>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Mobile Number <span className="text-danger">*</span>
                   </label>
                   <div className="relative">
-                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
                     <input
-                      required
                       type="tel"
                       value={form.phone}
                       onChange={(e) => updateForm('phone', e.target.value)}
                       placeholder="+91 98765 43210"
-                      className="input-base w-full pl-11 pr-4 py-2.5"
+                      className="input-base w-full pl-11 pr-3 py-2 font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    City <span className="text-danger">*</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                    <input
+                      value={form.city}
+                      onChange={(e) => updateForm('city', e.target.value)}
+                      placeholder="Bengaluru"
+                      className="input-base w-full pl-9 pr-2 py-2"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    DOB <span className="text-danger">*</span>
+                  </label>
+                  <div className="relative">
+                    <Calendar className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                    <input
+                      type="date"
+                      max={todayIso}
+                      value={form.dob}
+                      onChange={(e) => updateForm('dob', e.target.value)}
+                      className="input-base w-full pl-9 pr-2 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Age (Auto)
+                  </label>
+                  <div className="relative">
+                    <Hash className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                    <input
+                      readOnly
+                      tabIndex={-1}
+                      value={form.age !== '' ? `${form.age} yrs` : ''}
+                      placeholder="Auto"
+                      className="input-base w-full pl-9 pr-2 py-2 opacity-75 cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Address <span className="text-slate-400">(Optional)</span>
+                </label>
+                <div className="relative">
+                  <Home className="pointer-events-none absolute left-3.5 top-2.5 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                  <input
+                    value={form.address}
+                    onChange={(e) => updateForm('address', e.target.value)}
+                    placeholder="Street, area, PIN"
+                    className="input-base w-full pl-11 pr-4 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Set Password <span className="text-danger">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      value={form.password}
+                      onChange={(e) => updateForm('password', e.target.value)}
+                      placeholder="Min 6 chars"
+                      className="input-base w-full pl-11 pr-3 py-2"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Confirm Password <span className="text-danger">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500" />
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      value={form.confirmPassword}
+                      onChange={(e) => updateForm('confirmPassword', e.target.value)}
+                      placeholder="Re-enter"
+                      className="input-base w-full pl-11 pr-3 py-2"
                     />
                   </div>
                 </div>
@@ -298,30 +449,27 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full px-6 py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white font-display font-medium text-sm transition disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl bg-cyan-700 hover:bg-cyan-600 dark:bg-accentDim dark:hover:bg-cyan-500 text-white font-display font-medium text-sm transition disabled:opacity-50 mt-2"
               >
-                {loading ? 'Saving Profile…' : 'Save & Continue'}
+                {loading ? 'Creating Account…' : 'Verify & Create Account'}
               </button>
             </form>
-          ) : null}
+          )}
 
           {err && (
-            <div className="mt-4 p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger">
+            <div className="mt-4 p-3 rounded-lg bg-danger/10 border border-danger/30 text-xs text-danger">
               {err}
             </div>
           )}
-        </div>
 
-        <p className="mt-8 text-xs text-slate-500 dark:text-slate-500 text-center">
-          Your data is stored securely in Firebase. Emergency contacts and SOS features require a complete profile.
-        </p>
-        <div className="mt-4 text-center">
-          <Link
-            to="/operator/login"
-            className="inline-block text-xs font-mono text-slate-600 dark:text-slate-400 hover:text-cyan-700 dark:hover:text-accent underline underline-offset-4"
-          >
-            Traffic Control Operator? Sign in to Command Center →
-          </Link>
+          <div className="mt-6 pt-4 border-t border-slate-200 dark:border-cyber-border text-center">
+            <Link
+              to="/operator/login"
+              className="text-xs font-mono text-slate-600 dark:text-slate-400 hover:text-cyan-700 dark:hover:text-accent underline underline-offset-4"
+            >
+              Traffic Control Operator? Sign in to Command Center →
+            </Link>
+          </div>
         </div>
       </div>
     </div>

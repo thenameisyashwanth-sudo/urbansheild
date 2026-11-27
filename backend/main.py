@@ -7,6 +7,9 @@ import asyncio
 import json
 import os
 import random
+import re
+import secrets
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
@@ -23,11 +26,20 @@ from auth import (
     create_operator_token,
     require_operator,
     get_optional_operator,
+    normalize_phone,
+    hash_password,
+    verify_password,
+    hash_otp,
+    send_email_otp,
+    create_citizen_token,
+    require_citizen,
 )
 from models import (
     init_db,
     get_db,
     SessionLocal,
+    CitizenUser,
+    EmailOTP,
     EmergencyLog,
     AmbulanceVerificationVote,
     SOSEvent,
@@ -58,6 +70,27 @@ from whatsapp import send_whatsapp_to_trusted_contact, format_sos_message, forma
 # ---------- Pydantic schemas ----------
 class OperatorLoginPayload(BaseModel):
     username: str
+    password: str
+
+
+class CitizenSendOtpPayload(BaseModel):
+    email: str
+
+
+class CitizenSignupPayload(BaseModel):
+    display_name: str
+    email: str
+    phone: str
+    city: str
+    dob: str
+    age: Optional[int] = None
+    address: Optional[str] = ""
+    password: str
+    otp_code: str
+
+
+class CitizenLoginPayload(BaseModel):
+    phone: str
     password: str
 
 
@@ -207,6 +240,133 @@ def operator_login(body: OperatorLoginPayload):
 @app.get("/api/operator/me")
 def operator_me(claims: dict = Depends(require_operator)):
     return {"username": claims["sub"], "role": "operator"}
+
+
+# ---------- Citizen Auth (Email OTP Signup + Mobile/Password Login) ----------
+def _citizen_response_dict(u: CitizenUser) -> dict:
+    return {
+        "user": {"uid": u.uid, "email": u.email},
+        "profile": {
+            "displayName": u.display_name,
+            "email": u.email,
+            "phone": u.phone,
+            "city": u.city,
+            "dob": u.dob,
+            "age": u.age,
+            "address": u.address or "",
+            "emailVerified": bool(u.email_verified),
+        },
+    }
+
+
+@app.post("/api/citizen/send-otp")
+def citizen_send_otp(body: CitizenSendOtpPayload, db: Session = Depends(get_db)):
+    email = (body.email or "").strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, "Please enter a valid email address")
+    if db.query(CitizenUser).filter(CitizenUser.email == email).first():
+        raise HTTPException(400, "This email is already registered. Please Sign In instead.")
+
+    # Mark previous unused OTPs for this email as used
+    db.query(EmailOTP).filter(EmailOTP.email == email, EmailOTP.used == False).update({"used": True})  # noqa: E712
+
+    code = str(secrets.randbelow(900000) + 100000)
+    db.add(EmailOTP(
+        email=email,
+        otp_hash=hash_otp(email, code),
+        expires_at=datetime.utcnow() + timedelta(minutes=10),
+        used=False,
+    ))
+    db.commit()
+
+    sent, mode = send_email_otp(email, code)
+    if sent:
+        return {"ok": True, "mode": "smtp_sent", "message": f"6-digit verification code sent to {email}."}
+    return {
+        "ok": True,
+        "mode": mode,
+        "demo_otp": code,
+        "message": "Email server not configured on server — use the verification code shown below.",
+    }
+
+
+@app.post("/api/citizen/signup")
+def citizen_signup(body: CitizenSignupPayload, db: Session = Depends(get_db)):
+    name = (body.display_name or "").strip()
+    city = (body.city or "").strip()
+    dob = (body.dob or "").strip()
+    email = (body.email or "").strip().lower()
+    phone = normalize_phone(body.phone)
+    password = body.password or ""
+    otp_code = (body.otp_code or "").strip()
+
+    if not name or not city or not dob:
+        raise HTTPException(400, "Full name, city, and date of birth are required")
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(400, "Valid email address is required")
+    if len(re.sub(r"\D", "", phone)) < 10:
+        raise HTTPException(400, "Valid mobile number (at least 10 digits) is required")
+    if len(password) < 6:
+        raise HTTPException(400, "Password must be at least 6 characters")
+    if not otp_code:
+        raise HTTPException(400, "Email verification OTP is required")
+
+    if db.query(CitizenUser).filter(CitizenUser.phone == phone).first():
+        raise HTTPException(400, "Mobile number already registered. Please Sign In.")
+    if db.query(CitizenUser).filter(CitizenUser.email == email).first():
+        raise HTTPException(400, "Email already registered. Please Sign In.")
+
+    otp_row = (
+        db.query(EmailOTP)
+        .filter(EmailOTP.email == email, EmailOTP.used == False)  # noqa: E712
+        .order_by(EmailOTP.created_at.desc())
+        .first()
+    )
+    if not otp_row or otp_row.expires_at < datetime.utcnow():
+        raise HTTPException(400, "OTP expired or not requested. Please click Send OTP again.")
+    if otp_row.otp_hash != hash_otp(email, otp_code):
+        raise HTTPException(400, "Invalid email OTP code")
+
+    otp_row.used = True
+    uid = f"cit_{uuid.uuid4().hex[:12]}"
+    user = CitizenUser(
+        uid=uid,
+        phone=phone,
+        email=email,
+        email_verified=True,
+        password_hash=hash_password(password),
+        display_name=name,
+        city=city,
+        dob=dob,
+        age=body.age,
+        address=(body.address or "").strip(),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    token = create_citizen_token(user.uid, user.phone)
+    return {"access_token": token, **_citizen_response_dict(user)}
+
+
+@app.post("/api/citizen/login")
+def citizen_login(body: CitizenLoginPayload, db: Session = Depends(get_db)):
+    phone = normalize_phone(body.phone)
+    if not phone or not body.password:
+        raise HTTPException(400, "Mobile number and password are required")
+    user = db.query(CitizenUser).filter(CitizenUser.phone == phone).first()
+    if not user or not verify_password(body.password, user.password_hash):
+        raise HTTPException(401, "Invalid mobile number or password")
+    token = create_citizen_token(user.uid, user.phone)
+    return {"access_token": token, **_citizen_response_dict(user)}
+
+
+@app.get("/api/citizen/me")
+def citizen_me(claims: dict = Depends(require_citizen), db: Session = Depends(get_db)):
+    user = db.query(CitizenUser).filter(CitizenUser.uid == claims["sub"]).first()
+    if not user:
+        raise HTTPException(401, "Citizen account not found")
+    return _citizen_response_dict(user)
 
 
 # ---------- Traffic snapshot ----------

@@ -1,10 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
-import { auth, googleProvider, getUserProfile, saveUserProfile } from '../firebase'
 import { API_BASE } from '../config'
 
 const AuthContext = createContext(null)
 export const OP_TOKEN_KEY = 'urbanshield_op_token'
+export const CITIZEN_TOKEN_KEY = 'urbanshield_citizen_token'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -14,26 +13,30 @@ export function AuthProvider({ children }) {
   const [operator, setOperator] = useState(null)
   const [operatorLoading, setOperatorLoading] = useState(true)
 
-  // Citizen Firebase auth listener
+  // Verify stored Citizen JWT session on startup
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
-      setUser(u)
-      if (u) {
-        try {
-          const p = await getUserProfile(u.uid)
-          setProfile(p)
-        } catch {
-          setProfile(null)
-        }
-      } else {
-        setProfile(null)
-      }
+    const token = localStorage.getItem(CITIZEN_TOKEN_KEY)
+    if (!token) {
       setLoading(false)
+      return
+    }
+    fetch(`${API_BASE}/citizen/me`, {
+      headers: { Authorization: `Bearer ${token}` },
     })
-    return () => unsub()
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => {
+        setUser(d.user)
+        setProfile(d.profile)
+      })
+      .catch(() => {
+        localStorage.removeItem(CITIZEN_TOKEN_KEY)
+        setUser(null)
+        setProfile(null)
+      })
+      .finally(() => setLoading(false))
   }, [])
 
-  // Operator JWT verification on startup
+  // Verify stored Operator JWT session on startup
   useEffect(() => {
     const token = localStorage.getItem(OP_TOKEN_KEY)
     if (!token) {
@@ -57,18 +60,47 @@ export function AuthProvider({ children }) {
       // Citizen
       user,
       profile,
-      setProfile,
       loading,
-      async signInWithGoogle() {
-        return signInWithPopup(auth, googleProvider)
+      async sendCitizenOtp(email) {
+        const r = await fetch(`${API_BASE}/citizen/send-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }),
+        })
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data?.detail || 'Failed to send verification code')
+        return data
       },
-      async signOut() {
-        return signOut(auth)
+      async citizenSignup(payload) {
+        const r = await fetch(`${API_BASE}/citizen/signup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data?.detail || 'Sign up failed')
+        localStorage.setItem(CITIZEN_TOKEN_KEY, data.access_token)
+        setUser(data.user)
+        setProfile(data.profile)
+        return data
       },
-      async saveProfile(data) {
-        if (!user?.uid) return
-        await saveUserProfile(user.uid, data)
-        setProfile(data)
+      async citizenLogin(phone, password) {
+        const r = await fetch(`${API_BASE}/citizen/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone, password }),
+        })
+        const data = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(data?.detail || 'Invalid mobile number or password')
+        localStorage.setItem(CITIZEN_TOKEN_KEY, data.access_token)
+        setUser(data.user)
+        setProfile(data.profile)
+        return data
+      },
+      signOut() {
+        localStorage.removeItem(CITIZEN_TOKEN_KEY)
+        setUser(null)
+        setProfile(null)
       },
 
       // Operator
@@ -81,9 +113,7 @@ export function AuthProvider({ children }) {
           body: JSON.stringify({ username, password }),
         })
         const data = await r.json().catch(() => ({}))
-        if (!r.ok) {
-          throw new Error(data?.detail || 'Invalid operator credentials')
-        }
+        if (!r.ok) throw new Error(data?.detail || 'Invalid operator credentials')
         localStorage.setItem(OP_TOKEN_KEY, data.access_token)
         setOperator({ username: data.username, token: data.access_token })
         return data
