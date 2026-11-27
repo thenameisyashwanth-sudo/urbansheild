@@ -50,6 +50,15 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   select.input-base {
     @apply cursor-pointer;
   }
+
+  html.dark input:-webkit-autofill,
+  html.dark input:-webkit-autofill:hover,
+  html.dark input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #171e2e inset;
+    -webkit-text-fill-color: #f1f5f9;
+    caret-color: #f1f5f9;
+    transition: background-color 5000s ease-in-out 0s;
+  }
 }
 
 .leaflet-container {
