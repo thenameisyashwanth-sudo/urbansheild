@@ -193,20 +193,29 @@ export async function reportCitizenHazard(segmentId, kind = 'accident', descript
   return r.json()
 }
 
+export async function lookupCitizenByPhone(phone) {
+  const r = await fetch(`${API}/citizen/lookup?phone=${encodeURIComponent(phone)}`)
+  return r.json()
+}
+
 export async function triggerSOS(
   lat,
   lng,
   user_name = 'Citizen User',
-  blood_type = 'O+',
+  emergency_type = 'Personal Safety',
   contact_phone = null,
   contact_name = null,
   include_112 = true,
-  user_uid = null
+  user_uid = null,
+  contact_email = null,
+  address = null
 ) {
-  const body = { lat, lng, user_name, blood_type, include_112 }
+  const body = { lat, lng, user_name, emergency_type, include_112 }
   if (user_uid) body.user_uid = user_uid
   if (contact_phone) body.contact_phone = contact_phone
   if (contact_name) body.contact_name = contact_name
+  if (contact_email) body.contact_email = contact_email
+  if (address) body.address = address
   const r = await fetch(`${API}/sos/trigger`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

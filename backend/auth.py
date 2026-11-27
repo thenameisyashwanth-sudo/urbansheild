@@ -73,17 +73,11 @@ def hash_otp(email: str, code: str) -> str:
     return hmac.new(JWT_SECRET.encode(), f"{email.strip().lower()}:{code.strip()}".encode(), hashlib.sha256).hexdigest()
 
 
-def send_email_otp(to_email: str, code: str) -> tuple[bool, str]:
+def send_email_message(to_email: str, subject: str, text_body: str) -> tuple[bool, str]:
     """
-    Send 6-digit OTP via HTTPS Email API (Brevo/Resend — works on Render Free Tier)
-    or SMTP (local/paid Render). Falls back to demo mode if no provider is configured.
+    Send an email via HTTPS Email API (Brevo/Resend — works on Render Free Tier)
+    or SMTP (local/paid Render). Falls back cleanly if no provider is configured.
     """
-    subject = "UrbanShield — Email Verification Code"
-    text_body = (
-        f"Your UrbanShield verification code is: {code}\n\n"
-        "This code expires in 10 minutes. Do not share it with anyone."
-    )
-
     if BREVO_API_KEY:
         try:
             r = httpx.post(
@@ -99,9 +93,9 @@ def send_email_otp(to_email: str, code: str) -> tuple[bool, str]:
             )
             if r.status_code in (200, 201, 202):
                 return True, "brevo_sent"
-            print(f"[OTP] Brevo error {r.status_code}: {r.text}")
+            print(f"[Email] Brevo error {r.status_code}: {r.text}")
         except Exception as exc:
-            print(f"[OTP] Brevo request failed: {exc}")
+            print(f"[Email] Brevo request failed: {exc}")
 
     if RESEND_API_KEY:
         try:
@@ -113,9 +107,9 @@ def send_email_otp(to_email: str, code: str) -> tuple[bool, str]:
             )
             if r.status_code in (200, 201, 202):
                 return True, "resend_sent"
-            print(f"[OTP] Resend error {r.status_code}: {r.text}")
+            print(f"[Email] Resend error {r.status_code}: {r.text}")
         except Exception as exc:
-            print(f"[OTP] Resend request failed: {exc}")
+            print(f"[Email] Resend request failed: {exc}")
 
     if SMTP_HOST and SMTP_USER and SMTP_PASSWORD:
         msg = EmailMessage()
@@ -130,11 +124,20 @@ def send_email_otp(to_email: str, code: str) -> tuple[bool, str]:
                 server.send_message(msg)
             return True, "smtp_sent"
         except Exception as exc:
-            print(f"[OTP] SMTP send failed for {to_email}: {exc}")
+            print(f"[Email] SMTP send failed for {to_email}: {exc}")
             return False, "smtp_failed"
 
-    print(f"[OTP] Email provider not configured. Verification code for {to_email}: {code}")
+    print(f"[Email] Provider not configured. Subject='{subject}' To={to_email}")
     return False, "demo_fallback"
+
+
+def send_email_otp(to_email: str, code: str) -> tuple[bool, str]:
+    subject = "UrbanShield — Email Verification Code"
+    text_body = (
+        f"Your UrbanShield verification code is: {code}\n\n"
+        "This code expires in 10 minutes. Do not share it with anyone."
+    )
+    return send_email_message(to_email, subject, text_body)
 
 
 def _create_token(claims: dict) -> str:

@@ -38,6 +38,7 @@ def _run_migrations():
         ("emergency_log", "verification_status", "VARCHAR(32) DEFAULT 'pending'"),
         ("emergency_log", "vision_verified", "INTEGER"),
         ("sos_events", "user_uid", "VARCHAR(128)"),
+        ("sos_events", "emergency_type", "VARCHAR(64) DEFAULT 'Personal Safety'"),
         ("deviation_alerts", "user_uid", "VARCHAR(128)"),
         ("road_incidents", "source", "VARCHAR(32) DEFAULT 'operator'"),
         ("road_incidents", "reported_by", "VARCHAR(128)"),
@@ -180,6 +181,7 @@ class SOSEvent(Base):
     lng = Column(Float)
     user_name = Column(String(128), default="Citizen User")
     blood_type = Column(String(8), default="O+")
+    emergency_type = Column(String(64), default="Personal Safety")
     status = Column(String(32), default="active")  # active, responding, resolved
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)

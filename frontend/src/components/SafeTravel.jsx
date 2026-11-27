@@ -87,9 +87,13 @@ export default function SafeTravel() {
   const { user, profile } = useAuth()
   const userName = profile?.displayName || user?.displayName || 'Citizen User'
 
+  const savedContact = (() => {
+    try { return JSON.parse(localStorage.getItem('urbanshield_trusted_contact') || '{}') } catch { return {} }
+  })()
+
   const [destination, setDestination] = useState('')
-  const [contactName, setContactName] = useState('Trusted Contact')
-  const [contactPhone, setContactPhone] = useState(profile?.phone || '+91XXXXXXXX')
+  const [contactName, setContactName] = useState(savedContact.name || '')
+  const [contactPhone, setContactPhone] = useState(savedContact.phone || '')
   const [origin, setOrigin] = useState(null)
   const [destCoords, setDestCoords] = useState(null)
   const [route, setRoute] = useState(null)
@@ -218,7 +222,7 @@ export default function SafeTravel() {
       setDeviationAlert({ type: 'sos', message: 'Initiating SOS to Control Room + 112' })
       const [lat, lng] = journeyPosition || [12.9716, 77.5946]
       try {
-        await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, true, user?.uid || null)
+        await triggerSOS(lat, lng, userName, 'Safe Travel SOS', contactPhone, contactName, true, user?.uid || null)
       } catch (_) {}
     }
   }
@@ -230,7 +234,7 @@ export default function SafeTravel() {
     if (sendSOS) {
       const [lat, lng] = journeyPosition || [12.9716, 77.5946]
       try {
-        await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, true, user?.uid || null)
+        await triggerSOS(lat, lng, userName, 'Safe Travel SOS', contactPhone, contactName, true, user?.uid || null)
         setDeviationAlert({ type: 'sos', message: 'SOS sent to Control Room + 112' })
       } catch (_) {}
     } else {
@@ -248,7 +252,7 @@ export default function SafeTravel() {
         stationaryResponseTimerRef.current = setTimeout(async () => {
           const [lat, lng] = journeyPosition || [12.9716, 77.5946]
           try {
-            await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, false, user?.uid || null)
+            await triggerSOS(lat, lng, userName, 'Stationary Alert SOS', contactPhone, contactName, false, user?.uid || null)
             setDeviationAlert({ type: 'sos', message: 'No response — SOS sent to trusted contacts' })
           } catch (_) {}
           setStationaryPrompt(false)
@@ -343,7 +347,7 @@ export default function SafeTravel() {
                   stationaryResponseTimerRef.current = setTimeout(async () => {
                     const [lat, lng] = journeyPosition || [12.9716, 77.5946]
                     try {
-                      await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, false, user?.uid || null)
+                      await triggerSOS(lat, lng, userName, 'Stationary Alert SOS', contactPhone, contactName, false, user?.uid || null)
                       setDeviationAlert({ type: 'sos', message: 'No response — SOS sent to trusted contacts' })
                     } catch (_) {}
                     setStationaryPrompt(false)

@@ -31,6 +31,7 @@ from auth import (
     verify_password,
     hash_otp,
     send_email_otp,
+    send_email_message,
     create_citizen_token,
     require_citizen,
 )
@@ -99,9 +100,12 @@ class SOSPayload(BaseModel):
     lat: float
     lng: float
     user_name: str = "Citizen User"
-    blood_type: str = "O+"
+    emergency_type: str = "Personal Safety"
+    blood_type: str = ""
+    address: Optional[str] = None
     contact_phone: Optional[str] = None
     contact_name: Optional[str] = None
+    contact_email: Optional[str] = None
     include_112: bool = True
 
 
@@ -130,6 +134,7 @@ class DeviationPayload(BaseModel):
     expected_route: str = "Planned route"
     contact_phone: Optional[str] = None
     contact_name: Optional[str] = None
+    contact_email: Optional[str] = None
 
 
 class RoadIncidentPayload(BaseModel):
@@ -891,7 +896,35 @@ def ambulance_verification_status(log_id: int, db: Session = Depends(get_db)):
     }
 
 
-# ---------- SOS (Citizen Trigger -> Operator Command Queue -> Citizen Status Sync) ----------
+def _mask_email(email: str) -> str:
+    if "@" not in (email or ""):
+        return ""
+    local, domain = email.split("@", 1)
+    prefix = local[:2] if len(local) > 2 else local[:1]
+    return f"{prefix}***@{domain}"
+
+
+def _lookup_contact_in_db(db: Session, phone: Optional[str]) -> Optional[CitizenUser]:
+    norm = normalize_phone(phone or "")
+    if len(re.sub(r"\D", "", norm)) < 10:
+        return None
+    return db.query(CitizenUser).filter(CitizenUser.phone == norm).first()
+
+
+@app.get("/api/citizen/lookup")
+def citizen_lookup_by_phone(phone: str, db: Session = Depends(get_db)):
+    """Check if a trusted contact phone belongs to a registered Citizen (returns masked email only)."""
+    user = _lookup_contact_in_db(db, phone)
+    if not user:
+        return {"found": False}
+    return {
+        "found": True,
+        "display_name": user.display_name,
+        "masked_email": _mask_email(user.email),
+    }
+
+
+# ---------- SOS (Citizen Trigger -> DB Contact Lookup & Email + Operator Queue) ----------
 @app.post("/api/sos/trigger")
 async def sos_trigger(body: SOSPayload, db: Session = Depends(get_db)):
     event = SOSEvent(
@@ -899,7 +932,9 @@ async def sos_trigger(body: SOSPayload, db: Session = Depends(get_db)):
         lat=body.lat,
         lng=body.lng,
         user_name=body.user_name,
-        blood_type=body.blood_type,
+        blood_type=body.blood_type or "",
+        emergency_type=body.emergency_type or "Personal Safety",
+        address=body.address,
         status="active",
     )
     db.add(event)
@@ -911,15 +946,45 @@ async def sos_trigger(body: SOSPayload, db: Session = Depends(get_db)):
         db.add(Alert(
             channel="112",
             title="112 Dispatch Logged",
-            body=f"SOS from {body.user_name} at ({body.lat}, {body.lng}). Blood: {body.blood_type}",
+            body=f"SOS ({event.emergency_type}) from {body.user_name} at ({body.lat}, {body.lng}).",
             delivered=True,
         ))
         alerts_sent.append("112")
 
+    # Resolve trusted contact from CitizenUser DB by mobile number
+    db_contact = _lookup_contact_in_db(db, body.contact_phone)
+    recipient_email = (db_contact.email if db_contact else None) or ((body.contact_email or "").strip() or None)
+    resolved_name = (db_contact.display_name if db_contact else None) or body.contact_name or "Trusted Contact"
+
+    email_sent = False
+    email_mode = "no_email_for_contact"
+    if recipient_email:
+        loc_line = body.address or f"{body.lat:.5f}, {body.lng:.5f}"
+        subject = f"🚨 EMERGENCY SOS: {body.user_name} needs help ({event.emergency_type})"
+        text_body = (
+            f"URGENT SAFETY ALERT FROM URBANSHIELD\n\n"
+            f"Hello {resolved_name},\n\n"
+            f"{body.user_name} has triggered an emergency SOS.\n"
+            f"Reason / Category: {event.emergency_type}\n"
+            f"Location: {loc_line}\n"
+            f"Live Map Link: https://maps.google.com/?q={body.lat},{body.lng}\n"
+            f"Time (UTC): {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+            f"Please check on them immediately or contact emergency services (112)."
+        )
+        email_sent, email_mode = send_email_message(recipient_email, subject, text_body)
+        if email_sent:
+            alerts_sent.append("email")
+        db.add(Alert(
+            channel="email",
+            title="Email Trusted Contact",
+            body=f"SOS alert email to {resolved_name} ({_mask_email(recipient_email)}): {email_mode}",
+            delivered=email_sent,
+        ))
+
     wa_sent = False
     wa_reason = "no_phone"
     if body.contact_phone:
-        msg = format_sos_message(body.user_name, body.lat, body.lng, address="", blood_type=body.blood_type)
+        msg = format_sos_message(body.user_name, body.lat, body.lng, address=body.address or "", blood_type="")
         wa_sent = await send_whatsapp_to_trusted_contact(body.contact_phone, msg)
         wa_reason = "twilio_sent" if wa_sent else "twilio_unconfigured_or_failed"
 
@@ -937,7 +1002,7 @@ async def sos_trigger(body: SOSPayload, db: Session = Depends(get_db)):
         "lat": body.lat,
         "lng": body.lng,
         "user_name": body.user_name,
-        "blood_type": body.blood_type,
+        "emergency_type": event.emergency_type,
         "status": "active",
         "created_at": event.created_at.isoformat() if event.created_at else None,
     }
@@ -949,6 +1014,11 @@ async def sos_trigger(body: SOSPayload, db: Session = Depends(get_db)):
         "delivery": {
             "control_room": True,
             "emergency_112_logged": body.include_112,
+            "contact_found_in_db": bool(db_contact),
+            "contact_name_resolved": resolved_name if (db_contact or recipient_email) else None,
+            "contact_masked_email": _mask_email(recipient_email) if recipient_email else None,
+            "email_sent": email_sent,
+            "email_mode": email_mode,
             "whatsapp_sent": wa_sent,
             "whatsapp_mode": wa_reason,
         },
@@ -996,7 +1066,7 @@ def sos_history(
             "lat": e.lat,
             "lng": e.lng,
             "user_name": e.user_name,
-            "blood_type": e.blood_type,
+            "emergency_type": getattr(e, "emergency_type", None) or "Personal Safety",
             "status": e.status,
             "created_at": e.created_at.isoformat() if e.created_at else None,
             "address": e.address,
@@ -1017,7 +1087,7 @@ def operator_command_feed(db: Session = Depends(get_db), _: dict = Depends(requi
                 "id": e.id,
                 "user_uid": e.user_uid,
                 "user_name": e.user_name,
-                "blood_type": e.blood_type,
+                "emergency_type": getattr(e, "emergency_type", None) or "Personal Safety",
                 "lat": e.lat,
                 "lng": e.lng,
                 "status": e.status,
@@ -1099,6 +1169,22 @@ async def report_deviation(body: DeviationPayload, db: Session = Depends(get_db)
     db.add(a)
     db.commit()
     db.refresh(a)
+
+    db_contact = _lookup_contact_in_db(db, body.contact_phone)
+    recipient_email = (db_contact.email if db_contact else None) or ((body.contact_email or "").strip() or None)
+    resolved_name = (db_contact.display_name if db_contact else None) or body.contact_name or "Trusted Contact"
+    email_sent = False
+    if recipient_email:
+        subject = f"⚠️ ROUTE DEVIATION ALERT: {body.user_name}"
+        text_body = (
+            f"SAFE TRAVEL ALERT FROM URBANSHIELD\n\n"
+            f"Hello {resolved_name},\n\n"
+            f"{body.user_name} has deviated off their planned route ({body.expected_route}).\n"
+            f"Last Known Location: https://maps.google.com/?q={body.lat},{body.lng}\n"
+            f"Please check on them immediately."
+        )
+        email_sent, _ = send_email_message(recipient_email, subject, text_body)
+
     if body.contact_phone:
         msg = format_deviation_message(body.user_name, body.lat, body.lng, body.expected_route)
         await send_whatsapp_to_trusted_contact(body.contact_phone, msg)
@@ -1108,10 +1194,11 @@ async def report_deviation(body: DeviationPayload, db: Session = Depends(get_db)
         "lat": body.lat,
         "lng": body.lng,
         "expected_route": body.expected_route,
+        "email_sent": email_sent,
         "created_at": a.created_at.isoformat() if a.created_at else None,
     }
     await broadcast_event("deviation_alert", payload)
-    return {"ok": True}
+    return {"ok": True, "email_sent": email_sent}
 
 
 # ---------- Alerts & Emergency log ----------

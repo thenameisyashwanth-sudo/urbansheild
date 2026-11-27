@@ -90,7 +90,7 @@ export default function OperatorSOSQueue() {
                   className="p-3 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border hover:border-cyan-500/60 cursor-pointer transition space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-sm">{s.user_name} · <span className="text-xs text-slate-500 dark:text-slate-400">{s.blood_type}</span></span>
+                    <span className="font-medium text-sm">{s.user_name} · <span className="text-xs text-slate-500 dark:text-slate-400">{s.emergency_type || 'Personal Safety'}</span></span>
                     <span className={`px-2 py-0.5 rounded text-[11px] font-semibold capitalize ${
                       s.status === 'active'
                         ? 'bg-danger/20 text-danger'
@@ -208,7 +208,7 @@ export default function OperatorSOSQueue() {
             >
               <Popup>
                 <div className="text-xs space-y-0.5">
-                  <div className="font-semibold">SOS: {s.user_name} ({s.blood_type})</div>
+                  <div className="font-semibold">SOS: {s.user_name} ({s.emergency_type || 'Personal Safety'})</div>
                   <div>Status: <strong>{s.status}</strong></div>
                   <div>{s.lat?.toFixed(4)}, {s.lng?.toFixed(4)}</div>
                 </div>
