@@ -1,22 +1,23 @@
 """
-Congestion index and signal recommendation for road segments.
+Congestion index, live signal phase simulation, Green-Wave preemption, and signal recommendations.
 """
-from typing import List, Dict, Any
+import time
+from typing import List, Dict, Any, Optional
 
-from simulation import ROAD_SEGMENTS, get_road_segments
+from simulation import get_road_segments
 
 
 def congestion_index(vehicle_count: int, capacity: int, avg_speed: float, max_speed: float) -> float:
-    """congestion_index = (vehicle_count / capacity) * (1 - avg_speed/max_speed)."""
+    """congestion_index = (vehicle_count / capacity) * (1 - avg_speed/max_speed), clamped to [0, 1]."""
     if capacity <= 0 or max_speed <= 0:
         return 0.0
     utilization = vehicle_count / capacity
-    speed_factor = 1 - (avg_speed / max_speed)
-    return round(utilization * max(speed_factor, 0.01), 4)
+    speed_factor = max(0.05, 1 - (avg_speed / max_speed))
+    return round(min(1.0, utilization * speed_factor), 4)
 
 
 def segment_color(index: float) -> str:
-    """Green (<0.3), Yellow (0.3–0.6), Red (>0.6)."""
+    """Green (<0.3), Yellow (0.3-0.6), Red (>0.6)."""
     if index < 0.3:
         return "green"
     if index <= 0.6:
@@ -29,7 +30,7 @@ def recommended_green_time(
     truck_count: int, bus_count: int, ambulance_count: int,
     total_vehicles: int,
 ) -> float:
-    """green_time = (bike*2 + car*4 + auto*3 + truck*9 + bus*7) / total * 10."""
+    """Weighted green signal duration based on PCU (Passenger Car Unit) vehicle mix."""
     if total_vehicles <= 0:
         return 30.0
     weighted = (
@@ -39,12 +40,34 @@ def recommended_green_time(
     return round((weighted / total_vehicles) * 10, 1)
 
 
-def compute_segment_stats(vehicles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Aggregate vehicles by segment and compute congestion + signal recommendation."""
+def _signal_phase_for_segment(seg_id: int, green_seconds: float, green_wave: bool) -> Dict[str, Any]:
+    """Deterministic cycling signal state (GREEN/YELLOW/RED) or forced GREEN when preempted."""
+    if green_wave:
+        return {"phase": "GREEN", "phase_seconds_left": 45, "green_wave": True}
+    cycle_green = max(20, min(60, int(round(green_seconds))))
+    cycle_yellow = 4
+    cycle_red = 30
+    total = cycle_green + cycle_yellow + cycle_red
+    # Stagger each intersection by 17s so corridors show realistic mixed phases
+    t = int(time.time() + seg_id * 17) % total
+    if t < cycle_green:
+        return {"phase": "GREEN", "phase_seconds_left": cycle_green - t, "green_wave": False}
+    if t < cycle_green + cycle_yellow:
+        return {"phase": "YELLOW", "phase_seconds_left": cycle_green + cycle_yellow - t, "green_wave": False}
+    return {"phase": "RED", "phase_seconds_left": total - t, "green_wave": False}
+
+
+def compute_segment_stats(
+    vehicles: List[Dict[str, Any]],
+    active_incidents: Optional[Dict[int, Dict[str, Any]]] = None,
+    green_wave_segment_ids: Optional[set] = None,
+) -> List[Dict[str, Any]]:
+    """Aggregate vehicles by segment and compute congestion, incident impact, and signal state."""
     segments = get_road_segments()
-    by_seg: Dict[int, List[Dict]] = {}
-    for s in segments:
-        by_seg[s["id"]] = []
+    incidents_map = active_incidents or {}
+    gw_ids = green_wave_segment_ids or set()
+
+    by_seg: Dict[int, List[Dict]] = {s["id"]: [] for s in segments}
     for v in vehicles:
         sid = v.get("segment_id")
         if sid in by_seg:
@@ -55,27 +78,46 @@ def compute_segment_stats(vehicles: List[Dict[str, Any]]) -> List[Dict[str, Any]
         sid = seg["id"]
         vs = by_seg.get(sid, [])
         count = len(vs)
-        capacity = seg.get("capacity", 50)
+        inc = incidents_map.get(sid)
+        # Road incident reduces effective capacity by 55%
+        effective_capacity = int(seg.get("capacity", 50) * (0.45 if inc else 1.0))
         max_speed = seg.get("max_speed_kmh", 40)
-        avg_speed = sum(v.get("speed_kmh", 0) for v in vs) / count if count else 0
-        idx = congestion_index(count, capacity, avg_speed, max_speed)
+        avg_speed = sum(v.get("speed_kmh", 0) for v in vs) / count if count else max_speed * 0.8
+        idx = congestion_index(count, effective_capacity, avg_speed, max_speed)
+        if inc:
+            idx = max(idx, 0.72)
+
         bike = sum(1 for v in vs if v.get("type") == "bike")
         car = sum(1 for v in vs if v.get("type") == "car")
         auto = sum(1 for v in vs if v.get("type") == "auto")
         truck = sum(1 for v in vs if v.get("type") == "truck")
         bus = sum(1 for v in vs if v.get("type") == "bus")
         ambulance = sum(1 for v in vs if v.get("type") == "ambulance")
-        green = recommended_green_time(bike, car, auto, truck, bus, ambulance, count) if count else 30
+        green = recommended_green_time(bike, car, auto, truck, bus, ambulance, count) if count else 30.0
+        if idx >= 0.6:
+            green = round(min(75.0, green * 1.25), 1)
+
+        is_gw = sid in gw_ids or ambulance > 0
+        signal = _signal_phase_for_segment(sid, green, is_gw)
+
         result.append({
             "segment_id": sid,
             "name": seg["name"],
+            "lat_start": seg["lat_start"],
+            "lng_start": seg["lng_start"],
+            "lat_end": seg["lat_end"],
+            "lng_end": seg["lng_end"],
             "vehicle_count": count,
-            "capacity": capacity,
+            "capacity": effective_capacity,
             "avg_speed_kmh": round(avg_speed, 1),
             "max_speed_kmh": max_speed,
             "congestion_index": idx,
             "color": segment_color(idx),
             "recommended_green_seconds": green,
+            "signal_phase": signal["phase"],
+            "signal_seconds_left": signal["phase_seconds_left"],
+            "green_wave": signal["green_wave"],
+            "incident": inc,
             "vehicle_mix": {"bike": bike, "car": car, "auto": auto, "truck": truck, "bus": bus, "ambulance": ambulance},
         })
     return result

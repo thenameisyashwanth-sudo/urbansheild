@@ -1,14 +1,16 @@
 """
 SQLAlchemy models for UrbanShield 2.0.
-SQLite for hackathon; swap engine for PostgreSQL+PostGIS when moving to production.
+SQLite for prototype; swap DATABASE_URL for PostgreSQL+PostGIS in production.
 """
+import os
 from datetime import datetime
 from sqlalchemy import create_engine, Column, Integer, Float, String, DateTime, Boolean, Text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 Base = declarative_base()
-DATABASE_URL = "sqlite:///./urbanshield.db"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./urbanshield.db")
+_connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+engine = create_engine(DATABASE_URL, connect_args=_connect_args)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -70,6 +72,32 @@ class VehicleEvent(Base):
     lng = Column(Float)
     speed_kmh = Column(Float)
     timestamp = Column(DateTime, default=datetime.utcnow)
+
+
+class RoadIncident(Base):
+    """Operator-reported or simulated roadblock/accident on a road segment."""
+    __tablename__ = "road_incidents"
+    id = Column(Integer, primary_key=True, index=True)
+    segment_id = Column(Integer, nullable=False, index=True)
+    segment_name = Column(String(128), nullable=False)
+    kind = Column(String(32), default="accident")  # accident | roadwork | waterlogging
+    severity = Column(String(16), default="high")  # medium | high
+    description = Column(String(256), default="Traffic incident reported")
+    active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    resolved_at = Column(DateTime, nullable=True)
+
+
+class TrafficSnapshot(Base):
+    """Periodic aggregated traffic telemetry for historical analytics."""
+    __tablename__ = "traffic_snapshots"
+    id = Column(Integer, primary_key=True, index=True)
+    active_vehicles = Column(Integer, default=0)
+    avg_congestion_pct = Column(Float, default=0.0)
+    avg_speed_kmh = Column(Float, default=0.0)
+    top_segment = Column(String(128), nullable=True)
+    scenario = Column(String(32), default="normal")
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 # ---------- Emergency corridor ----------

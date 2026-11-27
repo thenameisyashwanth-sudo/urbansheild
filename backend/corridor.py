@@ -1,8 +1,9 @@
 """
-Emergency corridor: ambulance dispatch, route (OSRM), ETA, alerts.
+Emergency corridor & Safe Travel routing: OSRM driving routes with real street names & alternate routes.
 """
+import math
 import random
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 
 import httpx
 
@@ -24,42 +25,65 @@ SPAWN_POINTS = [
 ]
 
 
-async def get_route_osrm(origin_lat: float, origin_lng: float, dest_lat: float, dest_lng: float) -> Dict[str, Any]:
-    """Fetch route from OSRM (public demo server). Returns coordinates and duration/distance."""
+def _extract_osrm_road_names(route_obj: Dict[str, Any]) -> List[str]:
+    """Extract deduplicated ordered street names from OSRM step metadata."""
+    names: List[str] = []
+    for leg in route_obj.get("legs", []):
+        for step in leg.get("steps", []):
+            name = (step.get("name") or "").strip()
+            if name and name not in names:
+                names.append(name)
+            if len(names) >= 6:
+                return names
+    return names or ["Bengaluru Arterial Corridor"]
+
+
+async def get_route_osrm(
+    origin_lat: float,
+    origin_lng: float,
+    dest_lat: float,
+    dest_lng: float,
+    alternatives: bool = False,
+) -> Dict[str, Any]:
+    """Fetch route (and optional alternative) from OSRM with real road names."""
     url = (
         "https://router.project-osrm.org/route/v1/driving/"
         f"{origin_lng},{origin_lat};{dest_lng},{dest_lat}"
-        "?overview=full&geometries=geojson"
+        f"?overview=full&geometries=geojson&steps=true&alternatives={'true' if alternatives else 'false'}"
     )
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             r = await client.get(url)
             data = r.json()
-        if data.get("code") != "Ok":
+        if data.get("code") != "Ok" or not data.get("routes"):
             return _fallback_route(origin_lat, origin_lng, dest_lat, dest_lng)
-        legs = data.get("routes", [{}])[0]
-        geometry = legs.get("geometry", {})
-        coordinates = geometry.get("coordinates", [])
-        # OSRM returns [lng, lat]
-        coords = [[c[1], c[0]] for c in coordinates]
-        duration_sec = legs.get("duration", 600)
-        distance_m = legs.get("distance", 5000)
-        return {
+
+        routes = data["routes"]
+        primary = routes[0]
+        coords = [[c[1], c[0]] for c in primary.get("geometry", {}).get("coordinates", [])]
+        result: Dict[str, Any] = {
             "coordinates": coords,
-            "duration_seconds": duration_sec,
-            "distance_meters": distance_m,
-            "road_names": _mock_road_names(len(coords)),
+            "duration_seconds": primary.get("duration", 600),
+            "distance_meters": primary.get("distance", 5000),
+            "road_names": _extract_osrm_road_names(primary),
         }
+        if alternatives and len(routes) > 1:
+            alt = routes[1]
+            result["alternative"] = {
+                "coordinates": [[c[1], c[0]] for c in alt.get("geometry", {}).get("coordinates", [])],
+                "duration_seconds": alt.get("duration", 660),
+                "distance_meters": alt.get("distance", 5400),
+                "road_names": _extract_osrm_road_names(alt),
+            }
+        return result
     except Exception:
         return _fallback_route(origin_lat, origin_lng, dest_lat, dest_lng)
 
 
 def _fallback_route(olat: float, olng: float, dlat: float, dlng: float) -> Dict[str, Any]:
-    """Straight-line fallback with mock duration."""
-    import math
-    # Approximate: 1 deg ~ 111 km, speed 40 km/h
-    d = math.sqrt((dlat - olat) ** 2 + (dlng - olng) ** 2) * 111 * 1000  # meters
-    duration_sec = (d / 1000) / 40 * 3600
+    """Straight-line fallback with mock duration when OSRM is unreachable."""
+    d = math.sqrt((dlat - olat) ** 2 + (dlng - olng) ** 2) * 111 * 1000
+    duration_sec = (d / 1000) / 35 * 3600
     steps = 20
     coords = [
         [olat + (dlat - olat) * i / steps, olng + (dlng - olng) * i / steps]
@@ -67,15 +91,26 @@ def _fallback_route(olat: float, olng: float, dlat: float, dlng: float) -> Dict[
     ]
     return {
         "coordinates": coords,
-        "duration_seconds": duration_sec,
-        "distance_meters": d,
-        "road_names": ["Simulated route segment 1", "Simulated route segment 2"],
+        "duration_seconds": max(120, duration_sec),
+        "distance_meters": max(500, d),
+        "road_names": ["Primary Corridor", "Hospital Approach Road"],
     }
 
 
-def _mock_road_names(n: int) -> List[str]:
-    roads = ["MG Road", "Outer Ring Road", "Hosur Road", "Bannerghatta Road", "Old Madras Road", "Whitefield Main Rd"]
-    return [random.choice(roads) for _ in range(min(n, 5))]
+def match_corridors_near_route(route_coords: List[List[float]], segments: List[Dict[str, Any]], threshold_deg: float = 0.015) -> set:
+    """Identify road segment IDs close to an ambulance route for Green-Wave preemption."""
+    if not route_coords:
+        return set()
+    matched = set()
+    sample = route_coords[:: max(1, len(route_coords) // 25)]
+    for seg in segments:
+        mid_lat = (seg["lat_start"] + seg["lat_end"]) / 2
+        mid_lng = (seg["lng_start"] + seg["lng_end"]) / 2
+        for pt in sample:
+            if abs(pt[0] - mid_lat) <= threshold_deg and abs(pt[1] - mid_lng) <= threshold_deg:
+                matched.add(seg["id"])
+                break
+    return matched
 
 
 def pick_ambulance_origin_destination() -> tuple:

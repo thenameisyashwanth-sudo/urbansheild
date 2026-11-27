@@ -5,6 +5,7 @@ import { MapContainer, Polyline, CircleMarker, Marker, Popup, useMap, useMapEven
 import MapTileLayer from './MapTileLayer'
 import { getRoute, reportDeviation, triggerSOS } from '../hooks/useApi'
 import { API_BASE, getWsUrl } from '../config'
+import { useAuth } from '../auth/AuthProvider'
 
 const BANGALORE_CENTER = [12.9716, 77.5946]
 const DEVIATION_METERS = 0.002 // ~200m in deg approx
@@ -12,7 +13,6 @@ const STATIONARY_THRESHOLD_MS = 10 * 60 * 1000 // 10 min
 const STATIONARY_RESPONSE_MS = 10 * 1000 // 10 s to respond before auto-SOS
 const AMBULANCE_PROXIMITY_KM = 0.5 // ~500m
 
-// Fix Leaflet default icon
 delete L.Icon.Default.prototype._getIconUrl
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
@@ -20,7 +20,6 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
 })
 
-// Point-to-segment distance (approx km) - Haversine
 function pointToRouteDistanceKm(plat, plng, routeCoords) {
   if (!routeCoords?.length) return Infinity
   let min = Infinity
@@ -32,11 +31,14 @@ function pointToRouteDistanceKm(plat, plng, routeCoords) {
   }
   return min
 }
+
 function _haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371
-  const dlat = (lat2 - lat1) * Math.PI / 180
-  const dlng = (lng2 - lng1) * Math.PI / 180
-  const a = Math.sin(dlat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dlng/2)**2
+  const dlat = ((lat2 - lat1) * Math.PI) / 180
+  const dlng = ((lng2 - lng1) * Math.PI) / 180
+  const a =
+    Math.sin(dlat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dlng / 2) ** 2
   return R * 2 * Math.asin(Math.sqrt(a))
 }
 
@@ -49,19 +51,6 @@ function MapClickHandler({ onMapClick, disabled }) {
   })
   return null
 }
-
-// Mock incident points for night risk (30 points around Bengaluru)
-const INCIDENT_POINTS = (() => {
-  const out = []
-  for (let i = 0; i < 30; i++) {
-    out.push([
-      12.97 + (Math.random() - 0.5) * 0.15,
-      77.59 + (Math.random() - 0.5) * 0.2,
-      0.5 + Math.random() * 0.5,
-    ])
-  }
-  return out
-})()
 
 function JourneyMarker({ position }) {
   if (!position) return null
@@ -94,32 +83,43 @@ function HeatmapLayer({ visible, points }) {
   return null
 }
 
-export default function SafeTravel({ demoMode }) {
+export default function SafeTravel() {
+  const { user, profile } = useAuth()
+  const userName = profile?.displayName || user?.displayName || 'Citizen User'
+
   const [destination, setDestination] = useState('')
   const [contactName, setContactName] = useState('Trusted Contact')
-  const [contactPhone, setContactPhone] = useState('+91XXXXXXXX')
+  const [contactPhone, setContactPhone] = useState(profile?.phone || '+91XXXXXXXX')
   const [origin, setOrigin] = useState(null)
   const [destCoords, setDestCoords] = useState(null)
   const [route, setRoute] = useState(null)
+  const [useAltRoute, setUseAltRoute] = useState(false)
   const [journeyStarted, setJourneyStarted] = useState(false)
   const [journeyPosition, setJourneyPosition] = useState(null)
   const [etaSeconds, setEtaSeconds] = useState(0)
   const [deviationAlert, setDeviationAlert] = useState(null)
   const [checkInPrompt, setCheckInPrompt] = useState(false)
   const [nightRiskVisible, setNightRiskVisible] = useState(false)
+  const [incidentPoints, setIncidentPoints] = useState([])
   const [routeWarning, setRouteWarning] = useState(false)
   const [stationaryPrompt, setStationaryPrompt] = useState(false)
   const [ambulanceAlert, setAmbulanceAlert] = useState(false)
   const [ambulanceData, setAmbulanceData] = useState(null)
+
   const routeCoordsRef = useRef([])
   const journeyIndexRef = useRef(0)
   const checkInTimerRef = useRef(null)
-  const stationaryTimerRef = useRef(null)
   const stationaryResponseTimerRef = useRef(null)
   const lastPositionTimeRef = useRef(Date.now())
-  const wsRef = useRef(null)
 
   const defaultDestCoords = { lat: 12.9352, lng: 77.6245 }
+
+  useEffect(() => {
+    fetch(`${API_BASE}/planner/incidents?days=30`)
+      .then((r) => r.json())
+      .then((pts) => Array.isArray(pts) && setIncidentPoints(pts))
+      .catch(() => {})
+  }, [])
 
   const handleMapClick = async (lat, lng) => {
     setDestCoords({ lat, lng })
@@ -131,6 +131,8 @@ export default function SafeTravel({ demoMode }) {
       setDestination(`${lat.toFixed(4)}, ${lng.toFixed(4)}`)
     }
   }
+
+  const activeRouteObj = useAltRoute && route?.alternative ? route.alternative : route
 
   const startJourney = async () => {
     let lat = 12.9716
@@ -146,6 +148,7 @@ export default function SafeTravel({ demoMode }) {
     setOrigin({ lat, lng })
     const dest = destCoords || defaultDestCoords
     setDestCoords(dest)
+    setUseAltRoute(false)
     try {
       const r = await getRoute(lat, lng, dest.lat, dest.lng)
       setRoute(r)
@@ -154,10 +157,8 @@ export default function SafeTravel({ demoMode }) {
       setJourneyStarted(true)
       setJourneyPosition([lat, lng])
       journeyIndexRef.current = 0
-      const nearIncident = INCIDENT_POINTS.some(
-        (p) => (p[0] - lat) ** 2 + (p[1] - lng) ** 2 < 0.0001
-      )
-      setRouteWarning(nearIncident)
+      const nearIncident = incidentPoints.some((p) => (p[0] - lat) ** 2 + (p[1] - lng) ** 2 < 0.0004)
+      setRouteWarning(nearIncident || (r?.incident_warnings?.length ?? 0) > 0)
     } catch (_) {
       setRoute({ coordinates: [[lat, lng], [dest.lat, dest.lng]], duration_seconds: 600 })
       routeCoordsRef.current = [[lat, lng], [dest.lat, dest.lng]]
@@ -167,11 +168,22 @@ export default function SafeTravel({ demoMode }) {
     }
   }
 
+  const switchRouteChoice = (alt) => {
+    setUseAltRoute(alt)
+    const chosen = alt && route?.alternative ? route.alternative : route
+    if (chosen?.coordinates?.length) {
+      routeCoordsRef.current = chosen.coordinates
+      journeyIndexRef.current = 0
+      setJourneyPosition([chosen.coordinates[0][0], chosen.coordinates[0][1]])
+      setEtaSeconds(Math.round(chosen.duration_seconds || 600))
+    }
+  }
+
   const simulateJourney = () => {
     const coords = routeCoordsRef.current
     if (!coords.length) return
     lastPositionTimeRef.current = Date.now()
-    const idx = Math.min(journeyIndexRef.current + 2, coords.length - 1)
+    const idx = Math.min(journeyIndexRef.current + 3, coords.length - 1)
     journeyIndexRef.current = idx
     setJourneyPosition([coords[idx][0], coords[idx][1]])
     if (idx >= coords.length - 1) {
@@ -188,9 +200,9 @@ export default function SafeTravel({ demoMode }) {
     const offLat = journeyPosition[0] + DEVIATION_METERS * (Math.random() > 0.5 ? 1 : -1)
     const offLng = journeyPosition[1] + DEVIATION_METERS * (Math.random() > 0.5 ? 1 : -1)
     setJourneyPosition([offLat, offLng])
-    reportDeviation('Demo User', offLat, offLng, 'Planned route', contactPhone, contactName)
+    reportDeviation(userName, offLat, offLng, destination || 'Planned route', contactPhone, contactName)
     setDeviationAlert({
-      message: `DEVIATION ALERT: Demo User has gone off route. Last known: ${journeyPosition[0].toFixed(4)}, ${journeyPosition[1].toFixed(4)}. Expected: route. Current: ${offLat.toFixed(4)}, ${offLng.toFixed(4)}`,
+      message: `DEVIATION ALERT: ${userName} went off route near ${offLat.toFixed(4)}, ${offLng.toFixed(4)}. Alert logged for ${contactName}.`,
     })
   }
 
@@ -201,7 +213,7 @@ export default function SafeTravel({ demoMode }) {
       setDeviationAlert({ type: 'sos', message: 'User pressed NO / SOS — initiating SOS to trusted contacts + 112' })
       const [lat, lng] = journeyPosition || [12.9716, 77.5946]
       try {
-        await triggerSOS(lat, lng, 'Demo User', 'O+', contactPhone, contactName, true)
+        await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, true)
       } catch (_) {}
     }
   }
@@ -213,7 +225,7 @@ export default function SafeTravel({ demoMode }) {
     if (sendSOS) {
       const [lat, lng] = journeyPosition || [12.9716, 77.5946]
       try {
-        await triggerSOS(lat, lng, 'Demo User', 'O+', contactPhone, contactName, true)
+        await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, true)
         setDeviationAlert({ type: 'sos', message: 'SOS sent to trusted contacts + 112' })
       } catch (_) {}
     } else {
@@ -231,7 +243,7 @@ export default function SafeTravel({ demoMode }) {
         stationaryResponseTimerRef.current = setTimeout(async () => {
           const [lat, lng] = journeyPosition || [12.9716, 77.5946]
           try {
-            await triggerSOS(lat, lng, 'Demo User', 'O+', contactPhone, contactName, false)
+            await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, false)
             setDeviationAlert({ type: 'sos', message: 'No response — SOS sent to trusted contacts only' })
           } catch (_) {}
           setStationaryPrompt(false)
@@ -240,7 +252,7 @@ export default function SafeTravel({ demoMode }) {
       }
     }, 60000)
     return () => clearInterval(interval)
-  }, [journeyStarted, checkInPrompt, stationaryPrompt, journeyPosition, contactPhone, contactName])
+  }, [journeyStarted, checkInPrompt, stationaryPrompt, journeyPosition, contactPhone, contactName, userName])
 
   useEffect(() => {
     fetch(`${API_BASE}/ambulance/active`).then((r) => r.json()).then((d) => d && setAmbulanceData(d)).catch(() => {})
@@ -251,7 +263,6 @@ export default function SafeTravel({ demoMode }) {
         if (data.type === 'ambulance_dispatch') setAmbulanceData(data.payload)
       } catch (_) {}
     }
-    wsRef.current = ws
     return () => ws.close()
   }, [])
 
@@ -263,20 +274,20 @@ export default function SafeTravel({ demoMode }) {
 
   return (
     <div className="h-full flex flex-col">
-      <div className="p-4 border-b border-cyber-border bg-cyber-card flex flex-wrap items-center gap-4">
+      <div className="p-4 border-b border-slate-200 dark:border-cyber-border bg-white dark:bg-cyber-card flex flex-wrap items-center gap-3 text-slate-900 dark:text-content">
         <input
           type="text"
-          placeholder="Destination (e.g. Koramangala)"
+          placeholder="Destination (or click map)"
           value={destination}
           onChange={(e) => setDestination(e.target.value)}
-          className="input-base w-48"
+          className="input-base w-52"
         />
         <input
           type="text"
           placeholder="Contact name"
           value={contactName}
           onChange={(e) => setContactName(e.target.value)}
-          className="input-base w-40"
+          className="input-base w-36"
         />
         <input
           type="text"
@@ -287,14 +298,19 @@ export default function SafeTravel({ demoMode }) {
         />
         <button
           onClick={startJourney}
-          className="px-4 py-2 bg-accent text-white rounded-lg font-medium hover:bg-accent/90"
+          className="px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg font-medium text-sm"
         >
           Start Journey
         </button>
+
         {journeyStarted && (
           <>
-            <button onClick={simulateJourney} className="px-3 py-2 bg-navy/10 rounded-lg text-sm">Simulate Journey</button>
-            <button onClick={simulateDeviation} className="px-3 py-2 bg-warn/20 text-navy rounded-lg text-sm">Simulate Deviation</button>
+            <button onClick={simulateJourney} className="px-3 py-2 bg-slate-200 dark:bg-cyber-border/70 hover:bg-slate-300 dark:hover:bg-cyber-border rounded-lg text-xs font-medium">
+              Step Along Route
+            </button>
+            <button onClick={simulateDeviation} className="px-3 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-300 rounded-lg text-xs font-medium">
+              Simulate Deviation
+            </button>
             <button
               onClick={() => {
                 setStationaryPrompt(true)
@@ -302,101 +318,138 @@ export default function SafeTravel({ demoMode }) {
                 stationaryResponseTimerRef.current = setTimeout(async () => {
                   const [lat, lng] = journeyPosition || [12.9716, 77.5946]
                   try {
-                    await triggerSOS(lat, lng, 'Demo User', 'O+', contactPhone, contactName, false)
+                    await triggerSOS(lat, lng, userName, 'O+', contactPhone, contactName, false)
                     setDeviationAlert({ type: 'sos', message: 'No response — SOS sent to trusted contacts only' })
                   } catch (_) {}
                   setStationaryPrompt(false)
                   stationaryResponseTimerRef.current = null
                 }, STATIONARY_RESPONSE_MS)
               }}
-              className="px-3 py-2 bg-amber-100 text-amber-800 rounded-lg text-sm"
+              className="px-3 py-2 bg-rose-500/15 hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 rounded-lg text-xs font-medium"
             >
               Test Stationary Alert
             </button>
           </>
         )}
-        <label className="flex items-center gap-2 text-sm text-content">
+
+        <label className="flex items-center gap-2 text-xs font-medium ml-auto cursor-pointer">
           <input type="checkbox" checked={nightRiskVisible} onChange={(e) => setNightRiskVisible(e.target.checked)} />
-          Night Risk Heatmap
+          Risk Heatmap ({incidentPoints.length})
         </label>
       </div>
 
+      {/* Route Selection & Incident Warnings */}
+      {route?.incident_warnings?.length > 0 && (
+        <div className="px-4 py-2 bg-amber-500/15 border-b border-amber-500/30 text-xs text-amber-800 dark:text-amber-200">
+          ⚠️ Active road incident on your corridor: {route.incident_warnings.map((w) => `${w.segment_name} (${w.kind})`).join(', ')}
+        </div>
+      )}
+
+      {route?.alternative && (
+        <div className="px-4 py-2 bg-slate-100 dark:bg-cyber-card border-b border-slate-200 dark:border-cyber-border flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-mono text-slate-500 dark:text-content/60">Route Option:</span>
+          <button
+            onClick={() => switchRouteChoice(false)}
+            className={`px-2.5 py-1 rounded font-medium ${!useAltRoute ? 'bg-cyan-600 text-white' : 'bg-white dark:bg-cyber-bg border border-slate-300 dark:border-cyber-border'}`}
+          >
+            Primary ({Math.round((route.duration_seconds || 0) / 60)} min · {((route.distance_meters || 0) / 1000).toFixed(1)} km)
+          </button>
+          <button
+            onClick={() => switchRouteChoice(true)}
+            className={`px-2.5 py-1 rounded font-medium ${useAltRoute ? 'bg-cyan-600 text-white' : 'bg-white dark:bg-cyber-bg border border-slate-300 dark:border-cyber-border'}`}
+          >
+            Alternate ({Math.round((route.alternative.duration_seconds || 0) / 60)} min · {((route.alternative.distance_meters || 0) / 1000).toFixed(1)} km)
+          </button>
+        </div>
+      )}
+
       {routeWarning && nightRiskVisible && (
-        <div className="px-4 py-2 bg-warn/20 text-navy text-sm border-b border-warn/30">
-          ⚠️ Night Risk: Your route passes through an area with reported incidents. Consider alternate route.
+        <div className="px-4 py-2 bg-amber-500/15 text-amber-800 dark:text-amber-200 text-xs border-b border-amber-500/30">
+          ⚠️ Night Risk: Your route passes near reported incident clusters. Consider the alternate route.
         </div>
       )}
 
       {deviationAlert && (
-        <div className="px-4 py-3 bg-red-50 border-b border-red-200 text-sm">
+        <div className="px-4 py-2.5 bg-rose-500/15 border-b border-rose-500/30 text-xs text-rose-800 dark:text-rose-200 font-medium">
           ⚠️ {deviationAlert.message}
         </div>
       )}
 
       {checkInPrompt && (
-        <div className="px-4 py-3 bg-accent/10 border-b border-accent/30 flex items-center gap-4">
-          <span>Have you reached safely?</span>
-          <button onClick={() => handleCheckIn(true)} className="px-3 py-1 bg-green-600 text-white rounded">YES</button>
-          <button onClick={() => handleCheckIn(false)} className="px-3 py-1 bg-red-600 text-white rounded">NO / SOS</button>
+        <div className="px-4 py-2.5 bg-cyan-500/10 border-b border-cyan-500/30 flex items-center gap-4 text-xs">
+          <span className="font-medium">Destination reached — have you arrived safely?</span>
+          <button onClick={() => handleCheckIn(true)} className="px-3 py-1 bg-emerald-600 text-white rounded font-medium">YES</button>
+          <button onClick={() => handleCheckIn(false)} className="px-3 py-1 bg-rose-600 text-white rounded font-medium">NO / SOS</button>
         </div>
       )}
 
       {stationaryPrompt && (
-        <div className="px-4 py-3 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center gap-4">
-          <span className="font-medium">You&apos;ve been stationary for 10 min. Traffic, break, or need help?</span>
-          <span className="text-xs text-amber-700">(No response in 10s → SOS to trusted contacts only)</span>
-          <button onClick={() => handleStationaryResponse(false)} className="px-3 py-1 bg-slate-500 text-white rounded">I&apos;m fine (traffic/break)</button>
-          <button onClick={() => handleStationaryResponse(true)} className="px-3 py-1 bg-red-600 text-white rounded">Send SOS (contacts + 112)</button>
+        <div className="px-4 py-2.5 bg-amber-500/15 border-b border-amber-500/30 flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-medium">Stationary for 10 min — traffic delay or need help?</span>
+          <span className="text-amber-700 dark:text-amber-300">(No response in 10s → SOS to trusted contacts)</span>
+          <button onClick={() => handleStationaryResponse(false)} className="px-3 py-1 bg-slate-600 text-white rounded">I&apos;m fine</button>
+          <button onClick={() => handleStationaryResponse(true)} className="px-3 py-1 bg-rose-600 text-white rounded">Send SOS (112 + Contacts)</button>
         </div>
       )}
 
       {ambulanceAlert && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1000] bg-orange-500 text-white px-4 py-3 rounded-lg shadow-lg font-medium animate-pulse">
-          Ambulance approaching on your route — move to the left
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[1000] bg-orange-500 text-white px-4 py-3 rounded-xl shadow-xl font-medium text-sm animate-pulse">
+          🚑 Ambulance approaching on your route — move to the left
         </div>
       )}
 
-      <div className="flex-1 min-h-[300px] relative">
-        <p className="text-xs text-navy/60 px-4 py-1 bg-slate-50 border-b border-navy/5">
-          Click on the map to pin your destination before starting the journey
+      <div className="flex-1 min-h-[340px] relative flex flex-col">
+        <p className="text-xs text-slate-500 dark:text-content/60 px-4 py-1.5 bg-slate-100 dark:bg-cyber-card border-b border-slate-200 dark:border-cyber-border">
+          Click anywhere on the map to pin your destination before starting the journey
         </p>
-        <MapContainer center={BANGALORE_CENTER} zoom={12} className="h-full w-full" scrollWheelZoom>
-          <MapTileLayer />
-          <MapClickHandler onMapClick={handleMapClick} disabled={journeyStarted} />
-          <HeatmapLayer visible={nightRiskVisible} points={INCIDENT_POINTS} />
-          {origin && (
-            <CircleMarker
-              center={[origin.lat, origin.lng]}
-              radius={6}
-              pathOptions={{ fillColor: '#22c55e', color: '#0A0F1E', weight: 2, fillOpacity: 1 }}
-            >
-              <Popup>Start</Popup>
-            </CircleMarker>
+        <div className="flex-1 relative">
+          <MapContainer center={BANGALORE_CENTER} zoom={12} className="h-full w-full" scrollWheelZoom>
+            <MapTileLayer />
+            <MapClickHandler onMapClick={handleMapClick} disabled={journeyStarted} />
+            <HeatmapLayer visible={nightRiskVisible} points={incidentPoints} />
+            {origin && (
+              <CircleMarker
+                center={[origin.lat, origin.lng]}
+                radius={6}
+                pathOptions={{ fillColor: '#22c55e', color: '#0A0F1E', weight: 2, fillOpacity: 1 }}
+              >
+                <Popup>Start</Popup>
+              </CircleMarker>
+            )}
+            {destCoords && !journeyStarted && (
+              <Marker position={[destCoords.lat, destCoords.lng]}>
+                <Popup>Destination — click map to change</Popup>
+              </Marker>
+            )}
+            {destCoords && journeyStarted && (
+              <CircleMarker
+                center={[destCoords.lat, destCoords.lng]}
+                radius={8}
+                pathOptions={{ fillColor: '#dc2626', color: '#0A0F1E', weight: 2, fillOpacity: 1 }}
+              >
+                <Popup>Destination</Popup>
+              </CircleMarker>
+            )}
+            {route?.alternative?.coordinates?.length > 0 && (
+              <Polyline
+                positions={route.alternative.coordinates}
+                pathOptions={{ color: useAltRoute ? '#00897B' : '#64748b', weight: useAltRoute ? 5 : 3, dashArray: useAltRoute ? undefined : '6 6', opacity: 0.8 }}
+              />
+            )}
+            {route?.coordinates?.length > 0 && (
+              <Polyline
+                positions={route.coordinates}
+                pathOptions={{ color: !useAltRoute ? '#00897B' : '#64748b', weight: !useAltRoute ? 5 : 3, dashArray: !useAltRoute ? undefined : '6 6', opacity: 0.9 }}
+              />
+            )}
+            <JourneyMarker position={journeyPosition} />
+          </MapContainer>
+          {journeyStarted && etaSeconds > 0 && (
+            <div className="absolute top-3 left-3 z-[500] bg-white/95 dark:bg-cyber-card/95 border border-slate-200 dark:border-cyber-border rounded-lg px-3 py-2 text-xs font-mono shadow-lg text-slate-900 dark:text-content">
+              ETA: {Math.floor(etaSeconds / 60)}:{String(etaSeconds % 60).padStart(2, '0')} · {((activeRouteObj?.distance_meters || 0) / 1000).toFixed(1)} km
+            </div>
           )}
-          {destCoords && !journeyStarted && (
-            <Marker position={[destCoords.lat, destCoords.lng]}>
-              <Popup>Destination — click map to change</Popup>
-            </Marker>
-          )}
-          {destCoords && journeyStarted && (
-            <CircleMarker
-              center={[destCoords.lat, destCoords.lng]}
-              radius={8}
-              pathOptions={{ fillColor: '#dc2626', color: '#0A0F1E', weight: 2, fillOpacity: 1 }}
-            >
-              <Popup>Destination</Popup>
-            </CircleMarker>
-          )}
-          {route?.coordinates?.length > 0 && (
-            <Polyline positions={route.coordinates} pathOptions={{ color: '#00897B', weight: 5 }} />
-          )}
-          <JourneyMarker position={journeyPosition} />
-        </MapContainer>
-        {journeyStarted && etaSeconds > 0 && (
-          <div className="absolute top-4 left-4 bg-white/95 rounded-lg px-3 py-2 text-sm shadow">
-            ETA: {Math.floor(etaSeconds / 60)}:{String(etaSeconds % 60).padStart(2, '0')}
-          </div>
-        )}
+        </div>
       </div>
     </div>
   )

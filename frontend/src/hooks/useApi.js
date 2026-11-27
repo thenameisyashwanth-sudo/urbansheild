@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { API_BASE, getWsUrl } from '../config'
 
 const API = API_BASE
@@ -6,54 +6,108 @@ const API = API_BASE
 export function useLiveStats() {
   const [stats, setStats] = useState({})
   useEffect(() => {
+    let active = true
     const fetchStats = () => {
       fetch(`${API}/stats`)
         .then((r) => r.json())
-        .then(setStats)
+        .then((d) => active && setStats(d))
         .catch(() => {})
     }
     fetchStats()
     const t = setInterval(fetchStats, 5000)
-    return () => clearInterval(t)
+    return () => {
+      active = false
+      clearInterval(t)
+    }
   }, [])
   return stats
 }
 
-export function useDemoMode() {
-  const [demoMode, setDemoMode] = useState(false)
-  useEffect(() => {
-    if (!demoMode) return
-    const run = () => {
-      fetch(`${API}/demo/run`, { method: 'POST' }).catch(() => {})
-    }
-    run()
-    const t = setInterval(run, 30000)
-    return () => clearInterval(t)
-  }, [demoMode])
-  return { demoMode, setDemoMode }
-}
-
 export function useTrafficWebSocket(setTraffic) {
+  const [wsStatus, setWsStatus] = useState('connecting')
+  const pollRef = useRef(null)
+
   useEffect(() => {
-    const ws = new WebSocket(getWsUrl())
-    ws.onmessage = (e) => {
-      try {
-        const data = JSON.parse(e.data)
-        if (data.type === 'traffic') setTraffic(data.payload)
-      } catch (_) {}
+    let unmounted = false
+    let ws = null
+
+    const stopPolling = () => {
+      if (pollRef.current) {
+        clearInterval(pollRef.current)
+        pollRef.current = null
+      }
     }
-    ws.onclose = () => {
-      // Fallback: poll REST
-      const poll = () => fetch(`${API}/traffic`).then((r) => r.json()).then((d) => setTraffic(d)).catch(() => {})
+
+    const startPolling = () => {
+      if (pollRef.current || unmounted) return
+      setWsStatus('polling')
+      const poll = () =>
+        fetch(`${API}/traffic`)
+          .then((r) => r.json())
+          .then((d) => !unmounted && setTraffic(d))
+          .catch(() => {})
       poll()
-      const t = setInterval(poll, 5000)
-      return () => clearInterval(t)
+      pollRef.current = setInterval(poll, 5000)
     }
-    return () => ws.close()
+
+    try {
+      ws = new WebSocket(getWsUrl())
+      ws.onopen = () => {
+        if (unmounted) return
+        stopPolling()
+        setWsStatus('live')
+      }
+      ws.onmessage = (e) => {
+        if (unmounted) return
+        try {
+          const data = JSON.parse(e.data)
+          if (data.type === 'traffic') setTraffic(data.payload)
+        } catch (_) {}
+      }
+      ws.onerror = () => {
+        if (!unmounted) startPolling()
+      }
+      ws.onclose = () => {
+        if (!unmounted) startPolling()
+      }
+    } catch (_) {
+      startPolling()
+    }
+
+    return () => {
+      unmounted = true
+      stopPolling()
+      if (ws && ws.readyState < 2) ws.close()
+    }
   }, [setTraffic])
+
+  return wsStatus
 }
 
-export async function triggerSOS(lat, lng, user_name = 'Demo User', blood_type = 'O+', contact_phone = null, contact_name = null, include_112 = true) {
+export async function setTrafficScenario(scenario) {
+  const r = await fetch(`${API}/scenario`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scenario }),
+  })
+  return r.json()
+}
+
+export async function reportRoadIncident(segmentId, kind = 'accident', severity = 'high', description = '') {
+  const r = await fetch(`${API}/incidents/road`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ segment_id: segmentId, kind, severity, description: description || undefined }),
+  })
+  return r.json()
+}
+
+export async function clearRoadIncident(segmentId) {
+  const r = await fetch(`${API}/incidents/road/${segmentId}`, { method: 'DELETE' })
+  return r.json()
+}
+
+export async function triggerSOS(lat, lng, user_name = 'Citizen User', blood_type = 'O+', contact_phone = null, contact_name = null, include_112 = true) {
   const body = { lat, lng, user_name, blood_type, include_112 }
   if (contact_phone) body.contact_phone = contact_phone
   if (contact_name) body.contact_name = contact_name
@@ -65,10 +119,15 @@ export async function triggerSOS(lat, lng, user_name = 'Demo User', blood_type =
   return r.json()
 }
 
+export async function updateSosStatus(sosId, status = 'resolved') {
+  const r = await fetch(`${API}/sos/${sosId}/resolve?status=${encodeURIComponent(status)}`, { method: 'POST' })
+  return r.json()
+}
+
 export async function reverseGeocode(lat, lng) {
   const r = await fetch(`${API}/geocode/reverse?lat=${lat}&lng=${lng}`)
   const d = await r.json()
-  return d.address || `${lat}, ${lng}`
+  return d.address || `${lat.toFixed(4)}, ${lng.toFixed(4)}`
 }
 
 export async function dispatchAmbulance(origin, dest, hospitalOrProviderName = null, vehicleNumber = null) {
@@ -82,6 +141,16 @@ export async function dispatchAmbulance(origin, dest, hospitalOrProviderName = n
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+  return r.json()
+}
+
+export async function resolveAmbulance(logId) {
+  const r = await fetch(`${API}/ambulance/${logId}/resolve`, { method: 'POST' })
+  return r.json()
+}
+
+export async function visionVerifyAmbulance(logId, authentic = true) {
+  const r = await fetch(`${API}/ambulance/${logId}/vision-verify?authentic=${authentic}`, { method: 'POST' })
   return r.json()
 }
 
@@ -118,4 +187,9 @@ export async function reportDeviation(user_name, lat, lng, expected_route, conta
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+}
+
+export async function fetchAnalyticsOverview(days = 7) {
+  const r = await fetch(`${API}/analytics/overview?days=${days}`)
+  return r.json()
 }
