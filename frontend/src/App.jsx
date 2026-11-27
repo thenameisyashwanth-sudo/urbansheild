@@ -53,7 +53,14 @@ export default function App() {
     )
   }
 
-  if (!user || !profile) return <Login />
+  const isProfileComplete = Boolean(
+    profile?.displayName?.trim() &&
+    profile?.city?.trim() &&
+    profile?.dob?.trim() &&
+    profile?.phone?.trim()
+  )
+
+  if (!user || !isProfileComplete) return <Login />
 
   const activeScenario = stats.scenario || scenario
 

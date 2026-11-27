@@ -1,8 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Shield, User, MapPin, Calendar, Home, Phone, Hash } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
 import Globe3DDemo from '../components/ui/3d-globe-demo'
 import { StatefulButton } from '../components/ui/stateful-button'
+
+function calculateAge(dobStr) {
+  if (!dobStr) return ''
+  const dob = new Date(dobStr)
+  if (Number.isNaN(dob.getTime())) return ''
+  const today = new Date()
+  let age = today.getFullYear() - dob.getFullYear()
+  const monthDiff = today.getMonth() - dob.getMonth()
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age -= 1
+  }
+  return age >= 0 && age <= 120 ? age : ''
+}
 
 export default function Login() {
   const { user, profile, signInWithGoogle, saveProfile } = useAuth()
@@ -16,6 +29,26 @@ export default function Login() {
     phone: '',
     age: '',
   })
+
+  const todayIso = new Date().toISOString().split('T')[0]
+  const isProfileComplete = Boolean(
+    profile?.displayName?.trim() &&
+    profile?.city?.trim() &&
+    profile?.dob?.trim() &&
+    profile?.phone?.trim()
+  )
+
+  useEffect(() => {
+    if (!profile) return
+    setForm((prev) => ({
+      displayName: prev.displayName || profile.displayName || '',
+      city: prev.city || profile.city || '',
+      dob: prev.dob || profile.dob || '',
+      address: prev.address || profile.address || '',
+      phone: prev.phone || profile.phone || '',
+      age: profile.dob ? calculateAge(profile.dob) : prev.age,
+    }))
+  }, [profile])
 
   const onGoogleLogin = async () => {
     setErr('')
@@ -32,15 +65,40 @@ export default function Login() {
   const onProfileSubmit = async (e) => {
     e.preventDefault()
     setErr('')
+
+    const displayName = form.displayName.trim()
+    const city = form.city.trim()
+    const dob = form.dob.trim()
+    const phone = form.phone.trim()
+    const digitsOnly = phone.replace(/\D/g, '')
+    const computedAge = calculateAge(dob)
+
+    if (!displayName) {
+      setErr('Full Name is required.')
+      return
+    }
+    if (!city) {
+      setErr('City is required.')
+      return
+    }
+    if (!dob || computedAge === '' || computedAge < 5) {
+      setErr('Please enter a valid Date of Birth.')
+      return
+    }
+    if (digitsOnly.length < 10) {
+      setErr('Please enter a valid Phone Number (at least 10 digits).')
+      return
+    }
+
     setLoading(true)
     try {
       await saveProfile({
-        displayName: form.displayName || user?.displayName || user?.email?.split('@')[0],
-        city: form.city,
-        dob: form.dob,
-        address: form.address,
-        phone: form.phone,
-        age: form.age ? parseInt(form.age, 10) : null,
+        displayName,
+        city,
+        dob,
+        address: form.address.trim(),
+        phone,
+        age: computedAge,
         email: user?.email,
         photoURL: user?.photoURL,
         createdAt: Date.now(),
@@ -52,7 +110,14 @@ export default function Login() {
     }
   }
 
-  const updateForm = (key, value) => setForm((f) => ({ ...f, [key]: value }))
+  const updateForm = (key, value) => {
+    setForm((f) => {
+      if (key === 'dob') {
+        return { ...f, dob: value, age: calculateAge(value) }
+      }
+      return { ...f, [key]: value }
+    })
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-cyber-bg text-slate-900 dark:text-content flex">
@@ -125,96 +190,132 @@ export default function Login() {
                 </span>
               </StatefulButton>
             </>
-          ) : !profile ? (
-            <form onSubmit={onProfileSubmit} className="space-y-4">
-              <h2 className="text-lg font-semibold text-accent mb-4 text-center">Complete your profile</h2>
+          ) : !isProfileComplete ? (
+            <form onSubmit={onProfileSubmit} noValidate className="space-y-4">
+              <div className="text-center mb-4">
+                <h2 className="text-lg font-semibold text-cyan-700 dark:text-accent">Complete your profile</h2>
+                <p className="text-xs text-slate-500 dark:text-content/60 mt-1">Fields marked with * are mandatory for emergency &amp; SOS services.</p>
+              </div>
               <div className="space-y-3">
-                <label className="block text-sm text-slate-700 dark:text-content/70">Full Name</label>
-                <div className="relative">
-                  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/40" />
-                  <input
-                    value={form.displayName}
-                    onChange={(e) => updateForm('displayName', e.target.value)}
-                    placeholder="Your name"
-                    className="input-base w-full pl-11 pr-4 py-2.5"
-                  />
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
+                    Full Name <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
+                    <input
+                      required
+                      value={form.displayName}
+                      onChange={(e) => updateForm('displayName', e.target.value)}
+                      placeholder="Your full name"
+                      className="input-base w-full pl-11 pr-4 py-2.5"
+                    />
+                  </div>
                 </div>
-                <label className="block text-sm text-slate-700 dark:text-content/70">City</label>
-                <div className="relative">
-                  <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/40" />
-                  <input
-                    value={form.city}
-                    onChange={(e) => updateForm('city', e.target.value)}
-                    placeholder="e.g. Bengaluru"
-                    className="input-base w-full pl-11 pr-4 py-2.5"
-                  />
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
+                    City <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
+                    <input
+                      required
+                      value={form.city}
+                      onChange={(e) => updateForm('city', e.target.value)}
+                      placeholder="e.g. Bengaluru"
+                      className="input-base w-full pl-11 pr-4 py-2.5"
+                    />
+                  </div>
                 </div>
+
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm text-slate-700 dark:text-content/70">Date of Birth</label>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
+                      Date of Birth <span className="text-rose-500">*</span>
+                    </label>
                     <div className="relative">
-                      <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/40" />
+                      <Calendar className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
                       <input
+                        required
                         type="date"
+                        max={todayIso}
                         value={form.dob}
                         onChange={(e) => updateForm('dob', e.target.value)}
-                        className="input-base w-full pl-11 pr-4 py-2.5"
+                        className="input-base w-full pl-11 pr-3 py-2.5"
                       />
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm text-slate-700 dark:text-content/70">Age</label>
+                    <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
+                      Age (Auto)
+                    </label>
                     <div className="relative">
-                      <Hash className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/40" />
+                      <Hash className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
                       <input
-                        type="number"
-                        min="1"
-                        max="120"
-                        value={form.age}
-                        onChange={(e) => updateForm('age', e.target.value)}
-                        placeholder="25"
-                        className="input-base w-full pl-11 pr-4 py-2.5"
+                        type="text"
+                        readOnly
+                        tabIndex={-1}
+                        value={form.age !== '' ? `${form.age} yrs` : ''}
+                        placeholder="Auto from DOB"
+                        className="input-base w-full pl-11 pr-4 py-2.5 opacity-80 cursor-not-allowed"
                       />
                     </div>
                   </div>
                 </div>
-                <label className="block text-sm text-slate-700 dark:text-content/70">Address</label>
-                <div className="relative">
-                  <Home className="absolute left-3 top-3 w-4 h-4 text-slate-400 dark:text-content/40" />
-                  <textarea
-                    value={form.address}
-                    onChange={(e) => updateForm('address', e.target.value)}
-                    placeholder="Street, area, PIN"
-                    rows={2}
-                    className="input-base w-full pl-11 pr-4 py-2.5 resize-none"
-                  />
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
+                    Address <span className="text-xs text-slate-400 dark:text-content/40">(Optional)</span>
+                  </label>
+                  <div className="relative">
+                    <Home className="pointer-events-none absolute left-3.5 top-3 w-4 h-4 text-slate-400 dark:text-content/50" />
+                    <textarea
+                      value={form.address}
+                      onChange={(e) => updateForm('address', e.target.value)}
+                      placeholder="Street, area, PIN"
+                      rows={2}
+                      className="input-base w-full pl-11 pr-4 py-2.5 resize-none"
+                    />
+                  </div>
                 </div>
-                <label className="block text-sm text-slate-700 dark:text-content/70">Phone Number</label>
-                <div className="relative">
-                  <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/40" />
-                  <input
-                    type="tel"
-                    value={form.phone}
-                    onChange={(e) => updateForm('phone', e.target.value)}
-                    placeholder="+91 XXXXXXXXXX"
-                    className="input-base w-full pl-11 pr-4 py-2.5"
-                  />
+
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-content/80 mb-1">
+                    Phone Number <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
+                    <input
+                      required
+                      type="tel"
+                      value={form.phone}
+                      onChange={(e) => updateForm('phone', e.target.value)}
+                      placeholder="+91 98765 43210"
+                      className="input-base w-full pl-11 pr-4 py-2.5"
+                    />
+                  </div>
                 </div>
               </div>
+
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full px-6 py-3 rounded-xl bg-accent/20 border border-accent text-accent font-medium hover:bg-accent/30 hover:shadow-[0_0_20px_rgba(0,240,255,0.2)] transition-all disabled:opacity-50"
+                className="w-full px-6 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-700 dark:bg-accent/20 dark:border dark:border-accent text-white dark:text-accent font-semibold dark:hover:bg-accent/30 hover:shadow-[0_0_20px_rgba(0,240,255,0.2)] transition-all disabled:opacity-50"
               >
-                Save & Continue
+                {loading ? 'Saving Profile…' : 'Save & Continue'}
               </button>
             </form>
           ) : null}
 
-          {err && <div className="mt-4 text-sm text-danger">{err}</div>}
+          {err && (
+            <div className="mt-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-sm text-rose-600 dark:text-rose-400">
+              {err}
+            </div>
+          )}
         </div>
 
-        <p className="mt-8 text-xs text-content/50 text-center">
+        <p className="mt-8 text-xs text-slate-500 dark:text-content/50 text-center">
           Your data is stored securely in Firebase. Emergency contacts and SOS features require a complete profile.
         </p>
       </div>

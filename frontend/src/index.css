@@ -16,17 +16,19 @@ html.dark body {
   color: #f1f5f9;
 }
 
-/* Input base: visible placeholders in both themes */
-.input-base {
-  @apply rounded-lg border px-3 py-2 text-sm transition-colors;
-  @apply bg-slate-100 border-slate-300 text-slate-900 placeholder:text-slate-500;
-  @apply focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/50;
-}
-html.dark .input-base {
-  @apply bg-cyber-card border-cyber-border text-content placeholder:text-content/60;
-}
-select.input-base {
-  @apply cursor-pointer;
+@layer components {
+  /* Input base: visible placeholders in both themes, overridable by utility classes */
+  .input-base {
+    @apply rounded-lg border px-3 py-2 text-sm transition-colors;
+    @apply bg-slate-100 border-slate-300 text-slate-900 placeholder:text-slate-500;
+    @apply focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/50;
+  }
+  html.dark .input-base {
+    @apply bg-cyber-card border-cyber-border text-content placeholder:text-content/60;
+  }
+  select.input-base {
+    @apply cursor-pointer;
+  }
 }
 
 .leaflet-container {
