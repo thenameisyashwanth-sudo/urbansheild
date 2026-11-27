@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet'
+import { MapContainer, CircleMarker, Popup } from 'react-leaflet'
+import MapTileLayer from './MapTileLayer'
 import { triggerSOS, reverseGeocode } from '../hooks/useApi'
 import { API_BASE, getWsUrl } from '../config'
 
@@ -165,7 +166,7 @@ export default function SilentSOS({ demoMode }) {
 
       <div className="flex-1 min-h-[300px]">
         <MapContainer center={BANGALORE_CENTER} zoom={12} className="h-full w-full" scrollWheelZoom>
-          <TileLayer attribution="© OpenStreetMap" url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png" />
+          <MapTileLayer />
           {sosHistory.map((e) => (
             <CircleMarker
               key={e.id}

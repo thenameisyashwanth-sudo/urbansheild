@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
-import { MapContainer, TileLayer, useMap, CircleMarker, Polyline, Marker, Popup } from 'react-leaflet'
+import { MapContainer, useMap, CircleMarker, Polyline, Marker, Popup } from 'react-leaflet'
+import MapTileLayer from './MapTileLayer'
 import L from 'leaflet'
 import { API_BASE, getWsUrl } from '../config'
 import { verifyAmbulanceVote, getAmbulanceVerificationStatus } from '../hooks/useApi'
@@ -191,10 +192,7 @@ export default function EmergencyCorridor({ demoMode }) {
       <div className="flex flex-1 overflow-hidden">
         <div className="flex-1 min-h-[300px] relative">
           <MapContainer center={BANGALORE_CENTER} zoom={12} className="h-full w-full" scrollWheelZoom>
-            <TileLayer
-              attribution='&copy; OpenStreetMap'
-              url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-            />
+            <MapTileLayer />
             {route?.coordinates?.length > 0 && (
               <Polyline positions={route.coordinates} pathOptions={{ color: '#f97316', weight: 6 }} />
             )}

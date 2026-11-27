@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet.heat'
-import { MapContainer, TileLayer, Polyline, CircleMarker, Marker, Popup, useMap, useMapEvents } from 'react-leaflet'
+import { MapContainer, Polyline, CircleMarker, Marker, Popup, useMap, useMapEvents } from 'react-leaflet'
+import MapTileLayer from './MapTileLayer'
 import { getRoute, reportDeviation, triggerSOS } from '../hooks/useApi'
 import { API_BASE, getWsUrl } from '../config'
 
@@ -360,7 +361,7 @@ export default function SafeTravel({ demoMode }) {
           Click on the map to pin your destination before starting the journey
         </p>
         <MapContainer center={BANGALORE_CENTER} zoom={12} className="h-full w-full" scrollWheelZoom>
-          <TileLayer attribution="© OpenStreetMap" url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png" />
+          <MapTileLayer />
           <MapClickHandler onMapClick={handleMapClick} disabled={journeyStarted} />
           <HeatmapLayer visible={nightRiskVisible} points={INCIDENT_POINTS} />
           {origin && (

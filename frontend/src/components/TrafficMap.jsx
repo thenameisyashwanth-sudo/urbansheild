@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
-import { MapContainer, TileLayer, useMap, CircleMarker, Polyline, Popup } from 'react-leaflet'
+import { MapContainer, useMap, CircleMarker, Polyline, Popup } from 'react-leaflet'
+import MapTileLayer from './MapTileLayer'
 import { useTrafficWebSocket } from '../hooks/useApi'
 import { API_BASE } from '../config'
 
@@ -124,10 +125,7 @@ export default function TrafficMap({ demoMode }) {
           className="h-full w-full"
           scrollWheelZoom
         >
-          <TileLayer
-            attribution='&copy; OpenStreetMap'
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-          />
+          <MapTileLayer />
           <RoadSegments segmentStats={segmentStats} />
           <VehicleMarkers vehicles={vehicles} />
         </MapContainer>

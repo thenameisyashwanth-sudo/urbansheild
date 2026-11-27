@@ -32,6 +32,12 @@ select.input-base {
 .leaflet-container {
   font-family: 'DM Sans', system-ui, sans-serif;
 }
+html.dark .leaflet-container {
+  background: #0a0e17;
+}
+html.dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+}
 
 /* Ambulance flashing */
 @keyframes ambulance-pulse {

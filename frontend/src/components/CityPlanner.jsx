@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet.heat'
-import { MapContainer, TileLayer, useMap, CircleMarker } from 'react-leaflet'
+import { MapContainer, useMap, CircleMarker } from 'react-leaflet'
+import MapTileLayer from './MapTileLayer'
 import { API_BASE } from '../config'
 
 const BANGALORE_CENTER = [12.9716, 77.5946]
@@ -92,7 +93,7 @@ export default function CityPlanner({ demoMode }) {
       <div className="flex-1 flex overflow-hidden">
         <div className="flex-1 min-h-[300px]">
           <MapContainer center={BANGALORE_CENTER} zoom={11} className="h-full w-full" scrollWheelZoom>
-            <TileLayer attribution="© OpenStreetMap" url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png" />
+            <MapTileLayer />
             <HeatmapLayer points={heatPoints} />
             {topGapIds.slice(0, 3).map((id, i) => {
               const lat = 12.97 + (i - 1) * 0.03
