@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { Shield, Lock, UserCheck, ArrowLeft } from 'lucide-react'
+import { Shield, Lock, UserCheck, ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import { useAuth } from '../auth/AuthProvider'
+
+const DEMO_OPERATOR_ID = 'operator'
+const DEMO_OPERATOR_PASS = 'UrbanShield@2026'
 
 export default function OperatorLogin() {
   const { operator, operatorLogin } = useAuth()
   const navigate = useNavigate()
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
+  const [username, setUsername] = useState(DEMO_OPERATOR_ID)
+  const [password, setPassword] = useState(DEMO_OPERATOR_PASS)
+  const [showPass, setShowPass] = useState(false)
   const [err, setErr] = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -79,13 +83,21 @@ export default function OperatorLogin() {
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-content/50" />
               <input
-                type="password"
+                type={showPass ? 'text' : 'password'}
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter control center password"
-                className="input-base w-full pl-11 pr-4 py-2.5 font-mono"
+                className="input-base w-full pl-11 pr-10 py-2.5 font-mono"
               />
+              <button
+                type="button"
+                onClick={() => setShowPass((s) => !s)}
+                aria-label={showPass ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-accent"
+              >
+                {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
@@ -103,6 +115,30 @@ export default function OperatorLogin() {
             {loading ? 'VERIFYING CREDENTIALS…' : 'ENTER COMMAND CENTER'}
           </button>
         </form>
+
+        <div className="mt-4 p-3 rounded-lg bg-slate-50 dark:bg-cyber-bg border border-slate-200 dark:border-cyber-border text-[11px] font-mono space-y-1">
+          <div className="flex items-center justify-between text-slate-700 dark:text-accent">
+            <span>Demo / Reviewer Credentials</span>
+            <button
+              type="button"
+              onClick={() => {
+                setUsername(DEMO_OPERATOR_ID)
+                setPassword(DEMO_OPERATOR_PASS)
+                setErr('')
+              }}
+              className="underline hover:opacity-80"
+            >
+              Reset
+            </button>
+          </div>
+          <div className="text-slate-600 dark:text-content/70">
+            ID: <strong className="text-slate-900 dark:text-white">{DEMO_OPERATOR_ID}</strong> · Pass:{' '}
+            <strong className="text-slate-900 dark:text-white">{DEMO_OPERATOR_PASS}</strong>
+          </div>
+          <div className="text-slate-400 dark:text-content/50">
+            Only these authorized credentials are accepted by the backend RBAC check.
+          </div>
+        </div>
 
         <div className="mt-6 pt-4 border-t border-slate-200 dark:border-cyber-border flex items-center justify-between text-xs">
           <Link to="/" className="text-slate-600 dark:text-content/70 hover:text-accent flex items-center gap-1.5 font-mono">
